@@ -2,7 +2,10 @@
 
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -151,6 +154,15 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        // The game folders and the protection software exclusions need administrator rights, so the
+        // application is relaunched with them when it was started without.
+        if (!IsElevated())
+        {
+            if (!RelaunchAsAdministrator())
+                return;
+            return;
+        }
+
         using Mutex mutex = new(true, Name, out bool createdNew);
         if (createdNew)
         {
@@ -197,6 +209,48 @@ internal static class Program
     }
 
     internal static bool Canceled;
+
+    /// <summary>Whether the application runs with administrator rights.</summary>
+    private static bool IsElevated()
+    {
+        try
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Starts the application again with administrator rights, if the user agrees to it.</summary>
+    private static bool RelaunchAsAdministrator()
+    {
+        using DialogForm form = new(null);
+        if (form.Show(SystemIcons.Information,
+                "Cream Installer needs administrator privileges to write into the game folders and to manage " +
+                "the protection software exclusions.\n\nLaunch it as administrator?",
+                "Run as Administrator", "Cancel", "Administrator privileges required") is not DialogResult.OK)
+            return false;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = Application.ExecutablePath,
+                UseShellExecute = true,
+                Verb = "runas"
+            });
+        }
+        catch (Exception e)
+        {
+            Utility.ProgramData.Log.Error("[Program] Failed to relaunch with administrator rights", e);
+            return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Initiates application cleanup asynchronously. Use this when you can await the result.

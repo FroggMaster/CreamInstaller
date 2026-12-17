@@ -431,7 +431,8 @@ internal sealed partial class InstallForm : CustomForm
                     {
                         ProgramData.Log.Warn($"[InstallForm] Proxy DLL is missing after install | Game: {selection.Name} ({selection.Id}) | Directory: {selection.PrimaryExecutablePath}");
                         UpdateUser(
-                            $"Warning: the proxy DLL for {selection.Name} is missing after install. An antivirus may have quarantined it.",
+                            $"Warning: the proxy DLL for {selection.Name} is missing after install. Your anti-virus " +
+                            "software may have removed it; add an exclusion for the game folder and install again.",
                             LogTextBox.Error, false);
                     }
                 }
@@ -462,6 +463,7 @@ internal sealed partial class InstallForm : CustomForm
         cancelButton.Enabled = true;
         reselectButton.Enabled = false;
         userProgressBar.Value = userProgressBar.Minimum;
+        Antivirus.StatusReporter = (text, color) => UpdateUser(text, color, info: false);
         try
         {
             await Operate();
@@ -478,6 +480,10 @@ internal sealed partial class InstallForm : CustomForm
                 exception, LogTextBox.Error);
             ProgramData.Log.Info($"[InstallForm] Operation failed: {exception.Message}", LogDestination.Unlocker);
             retryButton.Enabled = true;
+        }
+        finally
+        {
+            Antivirus.StatusReporter = null;
         }
 
         userProgressBar.Value = userProgressBar.Maximum;

@@ -439,16 +439,36 @@ internal static class SmokeAPI
                 ProgramData.Log.Info($"[SmokeAPI] Deleted old proxy DLL: {_path}", LogDestination.Unlocker);
             }
 
-            if (path.FileExists() && !path.IsResourceFile(ResourceIdentifier.Steamworks32) &&
+            // A file that protection software holds cannot be read, so it is not a foreign DLL.
+            if (path.FileExists() && Antivirus.CanReadFile(path) &&
+                !path.IsResourceFile(ResourceIdentifier.Steamworks32) &&
                 !path.IsResourceFile(ResourceIdentifier.Steamworks64))
                 throw new CustomMessageException("A non-SmokeAPI DLL named " + proxy +
                                                  ".dll already exists in this directory!");
-            (binaryType == BinaryType.BIT32 ? "SmokeAPI.steam_api.dll" : "SmokeAPI.steam_api64.dll")
-                .WriteManifestResource(path);
-            installForm?.UpdateUser(
-                $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} SmokeAPI: {Path.GetFileName(path)}",
-                LogTextBox.Action, false);
-            ProgramData.Log.Info($"[SmokeAPI] Wrote proxy DLL: {path}", LogDestination.Unlocker);
+            string proxyResource = binaryType == BinaryType.BIT32
+                ? "SmokeAPI.steam_api.dll"
+                : "SmokeAPI.steam_api64.dll";
+            // The proxy is written again if protection software removes it after an exclusion.
+            Antivirus.RegisterRedeploy(path, () =>
+            {
+                if (!path.MatchesManifestResource(proxyResource))
+                    proxyResource.WriteManifestResource(path);
+            });
+            if (path.MatchesManifestResource(proxyResource))
+            {
+                installForm?.UpdateUser(
+                    $"Kept {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} SmokeAPI: {Path.GetFileName(path)}",
+                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[SmokeAPI] Proxy DLL already current: {path}", LogDestination.Unlocker);
+            }
+            else
+            {
+                proxyResource.WriteManifestResource(path);
+                installForm?.UpdateUser(
+                    $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} SmokeAPI: {Path.GetFileName(path)}",
+                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[SmokeAPI] Wrote proxy DLL: {path}", LogDestination.Unlocker);
+            }
 
             if (generateConfig)
             {

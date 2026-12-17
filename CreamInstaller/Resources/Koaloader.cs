@@ -95,20 +95,35 @@ internal static class Koaloader
         log = directory + @"\Koaloader.log";
     }
 
-    private static void WriteProxy(this string path, string proxyName, BinaryType binaryType)
+    /// <summary>The embedded resource that holds the given proxy for the given architecture.</summary>
+    private static string GetProxyResourceIdentifier(string proxyName, BinaryType binaryType)
     {
         foreach (string resourceIdentifier in EmbeddedResources.Where(r =>
                      r.StartsWith("Koaloader", StringComparison.Ordinal)))
         {
-            resourceIdentifier.GetProxyInfoFromIdentifier(out string _proxyName, out BinaryType _binaryType);
-            if (!_proxyName.Equals(proxyName, StringComparison.OrdinalIgnoreCase) || _binaryType != binaryType)
-                continue;
-            resourceIdentifier.WriteManifestResource(path);
-            return;
+            resourceIdentifier.GetProxyInfoFromIdentifier(out string resourceName, out BinaryType resourceType);
+            if (resourceName.Equals(proxyName, StringComparison.OrdinalIgnoreCase) && resourceType == binaryType)
+                return resourceIdentifier;
         }
 
-        throw new CustomMessageException(
-            $"No Koaloader resource is available for {proxyName}.dll ({binaryType}).");
+        return null;
+    }
+
+    private static void WriteProxy(this string path, string proxyName, BinaryType binaryType)
+    {
+        string resourceIdentifier = GetProxyResourceIdentifier(proxyName, binaryType);
+        if (resourceIdentifier is null)
+            throw new CustomMessageException(
+                $"No Koaloader resource is available for {proxyName}.dll ({binaryType}).");
+        resourceIdentifier.WriteManifestResource(path);
+    }
+
+    /// <summary>Writes the proxy only when the file is not already the current resource.</summary>
+    private static void WriteProxyIfNeeded(this string path, string proxyName, BinaryType binaryType)
+    {
+        if (path.MatchesManifestResource(GetProxyResourceIdentifier(proxyName, binaryType)))
+            return;
+        path.WriteProxy(proxyName, binaryType);
     }
 
     private static bool ProxyResourceExists(string proxyName, BinaryType binaryType)
@@ -350,22 +365,30 @@ internal static class Koaloader
                 ProgramData.Log.Info($"[Koaloader] Deleted old proxy: {stalePath}", LogDestination.Unlocker);
             }
 
-            if (proxyPath.FileExists() && !proxyPath.IsResourceFile(ResourceIdentifier.Koaloader))
+            // A file that protection software holds cannot be read, so it is not a foreign DLL. It is
+            // written again instead of blocking the install.
+            if (proxyPath.FileExists() && Antivirus.CanReadFile(proxyPath) &&
+                !proxyPath.IsResourceFile(ResourceIdentifier.Koaloader))
                 throw new CustomMessageException("A non-Koaloader DLL named " + proxy +
                                                  ".dll already exists in this directory!");
 
-            proxyPath.WriteProxy(proxy, binaryType);
-            installForm?.UpdateUser(
-                $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} Koaloader: {Path.GetFileName(proxyPath)}",
-                LogTextBox.Action, false);
-            ProgramData.Log.Info($"[Koaloader] Wrote proxy DLL: {proxyPath}", LogDestination.Unlocker);
-
-            foreach (string stalePayload in PayloadDLLs.Select(payload => directory + @"\" + payload)
-                         .Where(payloadPath => payloadPath.FileExists() && payloadPath.IsResourceFile()))
+            // The proxy is written again if protection software removes it after an exclusion.
+            string proxyResource = GetProxyResourceIdentifier(proxy, binaryType);
+            Antivirus.RegisterRedeploy(proxyPath, () => proxyPath.WriteProxyIfNeeded(proxy, binaryType));
+            if (proxyPath.MatchesManifestResource(proxyResource))
             {
-                stalePayload.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted stale payload: {Path.GetFileName(stalePayload)}", LogTextBox.Action,
-                    false);
+                installForm?.UpdateUser(
+                    $"Kept {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} Koaloader: {Path.GetFileName(proxyPath)}",
+                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[Koaloader] Proxy DLL already current: {proxyPath}", LogDestination.Unlocker);
+            }
+            else
+            {
+                proxyPath.WriteProxy(proxy, binaryType);
+                installForm?.UpdateUser(
+                    $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} Koaloader: {Path.GetFileName(proxyPath)}",
+                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[Koaloader] Wrote proxy DLL: {proxyPath}", LogDestination.Unlocker);
             }
 
             List<string> payloads = WritePayloads(directory, binaryType, selection, installForm);
@@ -384,7 +407,6 @@ internal static class Koaloader
         InstallForm installForm)
     {
         bool bit64 = binaryType == BinaryType.BIT64;
-        string bits = bit64 ? "64" : "32";
         bool steamPayload = selection.Platform is Platform.Steam ||
                             selection.Platform is Platform.Paradox &&
                             selection.ExtraSelections.Any(s => s.Platform is Platform.Steam);
@@ -392,18 +414,38 @@ internal static class Koaloader
 
         if (steamPayload)
             payloads.Add(Program.UseSmokeAPI
-                ? ($"smoke_api{bits}.dll", $"SmokeAPI.steam_api{bits}.dll")
-                : ($"CreamAPI{bits}.dll", $"CreamAPI.steam_api{bits}.dll"));
+                ? bit64
+                    ? ("smoke_api64.dll", "SmokeAPI.steam_api64.dll")
+                    : ("smoke_api32.dll", "SmokeAPI.steam_api.dll")
+                : bit64
+                    ? ("CreamAPI64.dll", "CreamAPI.steam_api64.dll")
+                    : ("CreamAPI32.dll", "CreamAPI.steam_api.dll"));
 
         if (selection.Platform is Platform.Epic or Platform.Paradox)
-            payloads.Add(($"ScreamAPI{bits}.dll", $"ScreamAPI.EOSSDK-Win{bits}-Shipping.dll"));
+            payloads.Add(bit64
+                ? ("ScreamAPI64.dll", "ScreamAPI.EOSSDK-Win64-Shipping.dll")
+                : ("ScreamAPI32.dll", "ScreamAPI.EOSSDK-Win32-Shipping.dll"));
 
         if (selection.Platform is Platform.Ubisoft)
         {
-            payloads.Add(($"UplayR1Unlocker{bits}.dll",
-                bit64 ? "UplayR1.uplay_r1_loader64.dll" : "UplayR1.uplay_r1_loader.dll"));
-            payloads.Add(($"UplayR2Unlocker{bits}.dll",
-                bit64 ? "UplayR2.upc_r2_loader64.dll" : "UplayR2.upc_r2_loader.dll"));
+            payloads.Add(bit64
+                ? ("UplayR1Unlocker64.dll", "UplayR1.uplay_r1_loader64.dll")
+                : ("UplayR1Unlocker32.dll", "UplayR1.uplay_r1_loader.dll"));
+            payloads.Add(bit64
+                ? ("UplayR2Unlocker64.dll", "UplayR2.upc_r2_loader64.dll")
+                : ("UplayR2Unlocker32.dll", "UplayR2.upc_r2_loader.dll"));
+        }
+
+        // Payloads of the other unlocker or architecture are removed, the ones this deployment uses stay.
+        HashSet<string> keep = payloads.Select(payload => directory + @"\" + payload.fileName)
+            .ToHashSet(System.StringComparer.OrdinalIgnoreCase);
+        foreach (string stalePayload in PayloadDLLs.Select(payload => directory + @"\" + payload)
+                     .Where(payloadPath => payloadPath.FileExists() && payloadPath.IsResourceFile() &&
+                                           !keep.Contains(payloadPath)))
+        {
+            stalePayload.DeleteFile(true);
+            installForm?.UpdateUser($"Deleted stale payload: {Path.GetFileName(stalePayload)}", LogTextBox.Action,
+                false);
         }
 
         List<string> written = [];
@@ -411,12 +453,32 @@ internal static class Koaloader
         {
             string path = directory + @"\" + fileName;
             if (path.FileExists() && !path.IsResourceFile())
-                throw new CustomMessageException("A non-unlocker DLL named \"" + fileName +
-                                                 "\" already exists in this directory!");
-            resource.WriteManifestResource(path);
+            {
+                // The installer writes its own payload under this name, so whatever is already there is
+                // replaced instead of blocking the install.
+                ProgramData.Log.Warn(
+                    $"[Koaloader] Replacing an existing file with the unlocker payload | File: {path}");
+                installForm?.UpdateUser($"Replaced {fileName} with the unlocker payload", LogTextBox.Action, false);
+            }
+            // The payload is written again if protection software removes it after an exclusion.
+            Antivirus.RegisterRedeploy(path, () =>
+            {
+                if (!path.MatchesManifestResource(resource))
+                    resource.WriteManifestResource(path);
+            });
+            if (path.MatchesManifestResource(resource))
+            {
+                installForm?.UpdateUser($"Kept {fileName}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[Koaloader] Payload already current: {path}", LogDestination.Unlocker);
+            }
+            else
+            {
+                resource.WriteManifestResource(path);
+                installForm?.UpdateUser($"Wrote {fileName}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[Koaloader] Wrote payload: {path}", LogDestination.Unlocker);
+            }
+
             written.Add(fileName);
-            installForm?.UpdateUser($"Wrote {fileName}", LogTextBox.Action, false);
-            ProgramData.Log.Info($"[Koaloader] Wrote payload: {path}", LogDestination.Unlocker);
         }
 
         return written;

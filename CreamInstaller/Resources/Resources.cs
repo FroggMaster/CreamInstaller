@@ -55,6 +55,7 @@ internal static class Resources
                 Path.GetDirectoryName(filePath)?.CreateDirectory();
                 using FileStream file = new(filePath, FileMode.Create, FileAccess.Write);
                 resource?.CopyTo(file);
+                filePath.InvalidateMd5Cache();
                 break;
             }
             catch (Exception e)
@@ -75,6 +76,7 @@ internal static class Resources
                 Path.GetDirectoryName(filePath)?.CreateDirectory();
                 using FileStream fileStream = new(filePath, FileMode.Create, FileAccess.Write);
                 fileStream.Write(resource);
+                filePath.InvalidateMd5Cache();
                 return true;
             }
             catch (Exception e)
@@ -199,8 +201,11 @@ internal static class Resources
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Md5HashCache = new();
 
+    /// <summary>Drops the cached hash of a file, so a replaced or deleted file is hashed again.</summary>
+    internal static void InvalidateMd5Cache(this string filePath) => _ = Md5HashCache.TryRemove(filePath, out _);
+
 #pragma warning disable CA5351
-    private static string ComputeMD5(this string filePath)
+    internal static string ComputeMD5(this string filePath)
     {
         if (Md5HashCache.TryGetValue(filePath, out string cached))
             return cached;
@@ -211,6 +216,25 @@ internal static class Resources
         return hash;
     }
 #pragma warning restore CA5351
+
+    /// <summary>The hash of an embedded resource, used to keep a file that already matches it.</summary>
+    internal static string GetManifestResourceMD5(this string resourceIdentifier)
+    {
+        using Stream resource = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("CreamInstaller.Resources." + resourceIdentifier);
+        if (resource is null)
+            return null;
+        using MemoryStream buffer = new();
+        resource.CopyTo(buffer);
+#pragma warning disable CA5351
+        return BitConverter.ToString(MD5.HashData(buffer.ToArray())).Replace("-", "").ToUpperInvariant();
+#pragma warning restore CA5351
+    }
+
+    /// <summary>Whether the file already is the given embedded resource, so it does not have to be written.</summary>
+    internal static bool MatchesManifestResource(this string filePath, string resourceIdentifier)
+        => !string.IsNullOrWhiteSpace(resourceIdentifier) && filePath.FileExists() &&
+           filePath.ComputeMD5() == resourceIdentifier.GetManifestResourceMD5();
 
     internal static bool IsResourceFile(this string filePath, ResourceIdentifier identifier)
         => filePath.ComputeMD5() is { } hash && ResourceMD5s[identifier].Contains(hash);

@@ -9,11 +9,19 @@ namespace CreamInstaller.Forms;
 
 internal sealed partial class DialogForm : CustomForm
 {
+    /// <summary>Returned when the user asks for an exclusion of the blocked file.</summary>
+    internal const DialogResult FileExclusionResult = DialogResult.Yes;
+
+    /// <summary>Returned when the user asks for an exclusion of the folder that holds the file.</summary>
+    internal const DialogResult FolderExclusionResult = DialogResult.Retry;
+
     internal DialogForm(IWin32Window owner) : base(owner) => InitializeComponent();
 
     internal DialogResult Show(Icon descriptionIcon, string descriptionText, string acceptButtonText = "OK",
         string cancelButtonText = null,
-        string customFormText = null, Icon customFormIcon = null)
+        string customFormText = null, Icon customFormIcon = null,
+        string fileExclusionButtonText = null, string folderExclusionButtonText = null,
+        int descriptionMaximumWidth = 0)
     {
         descriptionIcon ??= Icon;
         icon.Image = descriptionIcon?.ToBitmap();
@@ -35,7 +43,7 @@ internal sealed partial class DialogForm : CustomForm
                 links.Add(new(i, text.Length, link));
             }
 
-        descriptionLabel.Text = descriptionText;
+        ApplyDescription(descriptionText, descriptionMaximumWidth);
         acceptButton.Text = acceptButtonText;
         if (cancelButtonText is null)
         {
@@ -44,6 +52,30 @@ internal sealed partial class DialogForm : CustomForm
         }
         else
             cancelButton.Text = cancelButtonText;
+
+        if (fileExclusionButtonText is null)
+        {
+            fileExclusionButton.Enabled = false;
+            fileExclusionButton.Visible = false;
+        }
+        else
+        {
+            fileExclusionButton.Text = fileExclusionButtonText;
+            fileExclusionButton.Enabled = true;
+            fileExclusionButton.Visible = true;
+        }
+
+        if (folderExclusionButtonText is null)
+        {
+            folderExclusionButton.Enabled = false;
+            folderExclusionButton.Visible = false;
+        }
+        else
+        {
+            folderExclusionButton.Text = folderExclusionButtonText;
+            folderExclusionButton.Enabled = true;
+            folderExclusionButton.Visible = true;
+        }
 
         if (customFormText is not null)
             Text = customFormText;
@@ -65,6 +97,20 @@ internal sealed partial class DialogForm : CustomForm
                 _ = Process.Start(new ProcessStartInfo((string)e.Link.LinkData) { UseShellExecute = true });
         };
         return ShowDialog();
+    }
+
+    /// <summary>
+    /// Puts the description in the dialog. A maximum width wraps the text instead of stretching the
+    /// dialog across the screen, and the dialog is grown so nothing is cut off.
+    /// </summary>
+    internal void ApplyDescription(string descriptionText, int descriptionMaximumWidth = 0)
+    {
+        descriptionLabel.Text = descriptionText;
+        if (descriptionMaximumWidth <= 0)
+            return;
+        descriptionLabel.MaximumSize = new Size(descriptionMaximumWidth, 0);
+        descriptionLabel.PerformLayout();
+        Size = GetPreferredSize(Size.Empty);
     }
 
     private void OnResize(object s, EventArgs e)

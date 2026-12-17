@@ -25,6 +25,8 @@ namespace CreamInstaller.Forms
         {
             cancelButton = new RoundedButton();
             acceptButton = new RoundedButton();
+            fileExclusionButton = new RoundedButton();
+            folderExclusionButton = new RoundedButton();
             descriptionLabel = new LinkLabel();
             icon = new PictureBox();
             descriptionPanel = new FlowLayoutPanel();
@@ -63,9 +65,39 @@ namespace CreamInstaller.Forms
             acceptButton.TabIndex = 0;
             acceptButton.Text = "acceptButton";
             acceptButton.UseVisualStyleBackColor = true;
-            // 
+            //
+            // fileExclusionButton
+            //
+            fileExclusionButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            fileExclusionButton.AutoSize = true;
+            fileExclusionButton.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            fileExclusionButton.DialogResult = DialogForm.FileExclusionResult;
+            fileExclusionButton.Location = new System.Drawing.Point(0, 10);
+            fileExclusionButton.Name = "fileExclusionButton";
+            fileExclusionButton.Padding = new Padding(12, 0, 12, 0);
+            fileExclusionButton.Size = new System.Drawing.Size(150, 24);
+            fileExclusionButton.TabIndex = 3;
+            fileExclusionButton.Text = "fileExclusionButton";
+            fileExclusionButton.UseVisualStyleBackColor = true;
+            fileExclusionButton.Visible = false;
+            //
+            // folderExclusionButton
+            //
+            folderExclusionButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            folderExclusionButton.AutoSize = true;
+            folderExclusionButton.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            folderExclusionButton.DialogResult = DialogForm.FolderExclusionResult;
+            folderExclusionButton.Location = new System.Drawing.Point(0, 40);
+            folderExclusionButton.Name = "folderExclusionButton";
+            folderExclusionButton.Padding = new Padding(12, 0, 12, 0);
+            folderExclusionButton.Size = new System.Drawing.Size(170, 24);
+            folderExclusionButton.TabIndex = 4;
+            folderExclusionButton.Text = "folderExclusionButton";
+            folderExclusionButton.UseVisualStyleBackColor = true;
+            folderExclusionButton.Visible = false;
+            //
             // descriptionLabel
-            // 
+            //
             descriptionLabel.AutoSize = true;
             descriptionLabel.LinkArea = new LinkArea(0, 0);
             descriptionLabel.Location = new System.Drawing.Point(9, 0);
@@ -117,6 +149,8 @@ namespace CreamInstaller.Forms
             buttonPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             buttonPanel.Controls.Add(acceptButton);
             buttonPanel.Controls.Add(cancelButton);
+            buttonPanel.Controls.Add(fileExclusionButton);
+            buttonPanel.Controls.Add(folderExclusionButton);
             buttonPanel.Dock = DockStyle.Bottom;
             buttonPanel.FlowDirection = FlowDirection.RightToLeft;
             buttonPanel.Location = new System.Drawing.Point(0, 72);
@@ -160,6 +194,8 @@ namespace CreamInstaller.Forms
 
         private RoundedButton cancelButton;
         private RoundedButton acceptButton;
+        private RoundedButton fileExclusionButton;
+        private RoundedButton folderExclusionButton;
         private PictureBox icon;
         private FlowLayoutPanel descriptionPanel;
         private FlowLayoutPanel buttonPanel;
