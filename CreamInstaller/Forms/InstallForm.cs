@@ -94,18 +94,26 @@ internal sealed partial class InstallForm : CustomForm
                     $"No executable directory is available to host the proxy DLL for {selection.Name}.");
             foreach ((string directory, BinaryType binaryType) in proxyDirectories)
             {
-                if (binaryType is not (BinaryType.BIT32 or BinaryType.BIT64))
+                (bool has32, bool has64) =
+                    Selection.GetDirectoryGameBinaryTypes(directory, selection.RootDirectory);
+                if (has32 && has64 && binaryType is (BinaryType.BIT32 or BinaryType.BIT64))
                 {
-                    (bool has32, bool has64) =
-                        Selection.GetDirectoryGameBinaryTypes(directory, selection.RootDirectory);
-                    if (has32 && has64)
-                        throw new CustomMessageException(
-                            $"Cannot install {proxyOption.FileName} for {selection.Name}: \"{directory}\" contains " +
-                            "both 32-bit and 64-bit game executables, and one proxy DLL cannot serve both.");
-                    throw new CustomMessageException(
-                        $"Cannot install {proxyOption.FileName} for {selection.Name}: unable to determine a single " +
-                        $"game executable architecture in \"{directory}\".");
+                    // Only one proxy DLL per file name fits in a directory, so a mixed directory is proxied
+                    // for the main game executable and the other architecture is left unproxied.
+                    string targetBits = binaryType is BinaryType.BIT32 ? "32-bit" : "64-bit";
+                    UpdateUser(
+                        $"The {targetBits} proxy {proxyOption.FileName} will be deployed for the main executable in " +
+                        $"\"{directory}\"; executables with the " +
+                        $"{(binaryType is BinaryType.BIT32 ? "64-bit" : "32-bit")} architecture in that folder are not proxied.",
+                        LogTextBox.Warning, info: false);
+                    ProgramData.Log.Warn(
+                        $"[Install] Mixed executable architectures in \"{directory}\"; deploying the {targetBits} " +
+                        $"proxy '{proxyOption.FileName}' | Game: {selection.Name} ({selection.Id})");
                 }
+                else if (binaryType is not (BinaryType.BIT32 or BinaryType.BIT64))
+                    throw new CustomMessageException(
+                        $"Cannot install {proxyOption.FileName} for {selection.Name}: unable to determine the " +
+                        $"game executable architecture in \"{directory}\".");
 
                 if (useKoaloader &&
                     !Koaloader.ValidateProxyResource(proxyOption.Name, binaryType, out string resourceError))
@@ -116,10 +124,13 @@ internal sealed partial class InstallForm : CustomForm
         UpdateUser(
             $"{(uninstalling ? "Uninstalling" : "Installing")}" + $" {(uninstalling ? "from" : "for")} " +
             selection.Name + $" with root directory \"{selection.RootDirectory}\" . . . ", LogTextBox.Operation);
+        // Only the folder of the primary game executable holds the proxy, so the proxies in the other
+        // folders are removed.
+        IReadOnlyList<(string directory, BinaryType binaryType)> proxyTargets = selection.GetProxyDirectories();
         IEnumerable<string> invalidDirectories = (await selection.RootDirectory.GetExecutables())
-            ?.Where(d => selection.ExecutableDirectories.All(s => s.directory != Path.GetDirectoryName(d.path)))
+            ?.Where(d => proxyTargets.All(s => s.directory != Path.GetDirectoryName(d.path)))
             .Select(d => Path.GetDirectoryName(d.path));
-        if (selection.ExecutableDirectories.All(s => s.directory != selection.RootDirectory))
+        if (proxyTargets.All(s => s.directory != selection.RootDirectory))
             invalidDirectories = invalidDirectories?.Append(selection.RootDirectory);
         invalidDirectories = invalidDirectories?.Distinct();
         if (invalidDirectories is not null)

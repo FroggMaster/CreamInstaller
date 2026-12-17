@@ -105,20 +105,18 @@ internal sealed class Selection : IEquatable<Selection>
     }
 
     /// <summary>
-    /// Resolves the proxy to install. Malformed or currently unavailable saved names fall back to the
-    /// default proxy; an architecture-restricted proxy that cannot serve every intended executable
-    /// directory is reported as an error so nothing is removed or overwritten first.
+    /// Resolves the proxy to install. Malformed, currently unavailable, or architecture-restricted saved
+    /// names that cannot serve every intended executable directory fall back to the default proxy, which
+    /// exists for both architectures, so the install always proceeds with a writable proxy.
     /// </summary>
     internal ProxyOption ResolveInstallProxyOption(out string error)
     {
         error = null;
-        bool persisted = Proxy is not null;
-        if (persisted && !IsKnownProxyName(Proxy))
+        if (Proxy is not null && !IsKnownProxyName(Proxy))
         {
             ProgramData.Log.Warn($"[Selection] Ignoring unknown saved proxy '{Proxy}' | Game: {Name} ({Id})");
             Proxy = null;
             defaultProxyOption = null;
-            persisted = false;
         }
 
         ProxyOption option = GetSelectedProxyOption(true);
@@ -128,7 +126,6 @@ internal sealed class Selection : IEquatable<Selection>
                 $"[Selection] Saved proxy '{option.Name}' ({option.Kind}) is unavailable; using the default | Game: {Name} ({Id})");
             Proxy = null;
             defaultProxyOption = null;
-            persisted = false;
             option = GetSelectedProxyOption(true);
         }
 
@@ -140,18 +137,16 @@ internal sealed class Selection : IEquatable<Selection>
                                 proxyBinaryType is BinaryType.BIT64 && has32;
             if (incompatible)
             {
-                if (persisted)
-                    error = $"{option.Name}.dll is available only for " +
-                            $"{(proxyBinaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} executables and " +
-                            $"cannot be used because at least one executable directory for {Name} contains a " +
-                            $"{(has64 ? "64-bit" : "32-bit")} executable.";
-                else
-                {
-                    Proxy = null;
-                    defaultProxyOption = new ProxyOption(DefaultProxy,
-                        NativeProxiesAvailable ? ProxyKindType.Native : ProxyKindType.Koaloader);
-                    option = GetSelectedProxyOption(true);
-                }
+                // One proxy DLL per directory cannot serve every target architecture, so an
+                // architecture-restricted proxy is replaced by the default instead of blocking the install.
+                ProgramData.Log.Warn(
+                    $"[Selection] Proxy '{option.Name}.dll' is available only for " +
+                    $"{(proxyBinaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} executables and cannot serve " +
+                    $"every executable directory of {Name}; using the default proxy | Game: {Name} ({Id})");
+                Proxy = null;
+                defaultProxyOption = new ProxyOption(DefaultProxy,
+                    NativeProxiesAvailable ? ProxyKindType.Native : ProxyKindType.Koaloader);
+                option = GetSelectedProxyOption(true);
             }
         }
 
@@ -192,68 +187,73 @@ internal sealed class Selection : IEquatable<Selection>
     }
 
     /// <summary>
-    /// The executable directories that should receive a proxy DLL, deduplicated by path. The bitness
-    /// is taken from the executables actually present in each directory; a directory containing both
-    /// 32-bit and 64-bit game executables is marked Unknown so installation can fail before writing.
+    /// The executable directory that should receive the proxy DLL, which is the folder of the primary
+    /// game executable. A directory can hold only one proxy DLL per file name, so only the executable
+    /// the game actually launches is proxied.
     /// </summary>
     internal IReadOnlyList<(string directory, BinaryType binaryType)> GetProxyDirectories()
     {
         List<(string directory, BinaryType binaryType)> directories = [];
-        Dictionary<string, int> indices = new(StringComparer.OrdinalIgnoreCase);
-        foreach ((string directory, BinaryType discoveredBinaryType) in ExecutableDirectories)
-        {
-            if (string.IsNullOrWhiteSpace(directory) || !directory.DirectoryExists())
-                continue;
-            BinaryType binaryType = ResolveDirectoryBinaryType(directory, discoveredBinaryType);
-            if (indices.TryGetValue(directory, out int index))
-            {
-                BinaryType existing = directories[index].binaryType;
-                if (existing != binaryType &&
-                    existing is BinaryType.BIT32 or BinaryType.BIT64 &&
-                    binaryType is BinaryType.BIT32 or BinaryType.BIT64)
-                    directories[index] = (directory, BinaryType.Unknown);
-                continue;
-            }
-
-            indices[directory] = directories.Count;
-            directories.Add((directory, binaryType));
-        }
-
-        if (directories.Count == 0)
-        {
-            string primaryDirectory = Path.GetDirectoryName(PrimaryExecutablePath);
-            if (!string.IsNullOrEmpty(primaryDirectory) && primaryDirectory.DirectoryExists())
-            {
-                BinaryType primaryBinaryType = ResolveDirectoryBinaryType(primaryDirectory,
-                    PrimaryExecutableBinaryType);
-                if (primaryBinaryType is BinaryType.BIT32 or BinaryType.BIT64 or BinaryType.Unknown)
-                    directories.Add((primaryDirectory, primaryBinaryType));
-            }
-        }
-
+        string primary = PrimaryExecutablePath;
+        if (primary is null)
+            return directories;
+        string directory = Path.GetDirectoryName(primary);
+        if (string.IsNullOrWhiteSpace(directory) || !directory.DirectoryExists())
+            return directories;
+        directories.Add((directory, ResolveDirectoryBinaryType(directory, PrimaryExecutableBinaryType)));
         return directories;
     }
 
+    /// <summary>
+    /// Resolves the single architecture a proxy DLL targets in a directory. The primary game executable
+    /// anchors the choice so mixed directories are proxied for the executable the game actually launches.
+    /// </summary>
     private BinaryType ResolveDirectoryBinaryType(string directory, BinaryType discoveredBinaryType)
     {
-        (bool has32, bool has64) = GetDirectoryGameBinaryTypes(directory, RootDirectory);
-        if (has32 && has64)
-            return BinaryType.Unknown;
-        if (has32)
-            return BinaryType.BIT32;
-        if (has64)
-            return BinaryType.BIT64;
-        return discoveredBinaryType;
+        List<(string path, BinaryType binaryType, long size)> executables =
+            GetDirectoryGameExecutables(directory, RootDirectory);
+        if (executables.Count == 0)
+            return discoveredBinaryType;
+        BinaryType anchor = BinaryType.Unknown;
+        string primary = PrimaryExecutablePath;
+        if (primary is not null &&
+            string.Equals(Path.GetDirectoryName(primary), directory, StringComparison.OrdinalIgnoreCase))
+            anchor = PrimaryExecutableBinaryType;
+        return ResolveTargetBinaryType(executables, anchor);
     }
 
     /// <summary>
-    /// Actual game executable architectures directly inside a directory. Installers, uninstallers,
-    /// and executables recognized as common incorrect helpers are ignored so their architecture cannot
+    /// Picks the single architecture a proxy DLL must target in a directory. A directory can hold only
+    /// one proxy DLL per file name, so a mixed directory is anchored to the primary game executable
+    /// when that executable lives in the directory, and otherwise to the largest executable in it.
+    /// </summary>
+    internal static BinaryType ResolveTargetBinaryType(
+        IReadOnlyList<(string path, BinaryType binaryType, long size)> executables, BinaryType anchorBinaryType)
+    {
+        if (executables is null || executables.Count == 0)
+            return BinaryType.Unknown;
+        bool has32 = executables.Any(e => e.binaryType is BinaryType.BIT32);
+        bool has64 = executables.Any(e => e.binaryType is BinaryType.BIT64);
+        if (has32 && !has64)
+            return BinaryType.BIT32;
+        if (has64 && !has32)
+            return BinaryType.BIT64;
+        if (!has32 && !has64)
+            return BinaryType.Unknown;
+        if (anchorBinaryType is BinaryType.BIT32 or BinaryType.BIT64)
+            return anchorBinaryType;
+        return executables.OrderByDescending(e => e.size).First().binaryType;
+    }
+
+    /// <summary>
+    /// Actual game executables directly inside a directory, with their architecture and size. Installers,
+    /// uninstallers, and executables recognized as common incorrect helpers are ignored so they cannot
     /// make a game directory look mixed or steer the proxy to the wrong bitness.
     /// </summary>
-    internal static (bool has32, bool has64) GetDirectoryGameBinaryTypes(string directory, string rootDirectory)
+    private static List<(string path, BinaryType binaryType, long size)> GetDirectoryGameExecutables(
+        string directory, string rootDirectory)
     {
-        bool has32 = false, has64 = false;
+        List<(string path, BinaryType binaryType, long size)> executables = [];
         foreach (string executable in directory.EnumerateDirectory("*.exe"))
         {
             if (Program.Canceled)
@@ -262,12 +262,29 @@ internal sealed class Selection : IEquatable<Selection>
                 continue;
             if (!executable.TryGetFileBinaryType(out BinaryType binaryType))
                 continue;
-            has32 |= binaryType is BinaryType.BIT32;
-            has64 |= binaryType is BinaryType.BIT64;
-            if (has32 && has64)
-                break;
+            long size;
+            try
+            {
+                size = new FileInfo(executable).Length;
+            }
+            catch
+            {
+                size = 0L;
+            }
+
+            executables.Add((executable, binaryType, size));
         }
 
+        return executables;
+    }
+
+    /// <summary>Whether a directory contains 32-bit and/or 64-bit game executables, ignoring helpers.</summary>
+    internal static (bool has32, bool has64) GetDirectoryGameBinaryTypes(string directory, string rootDirectory)
+    {
+        List<(string path, BinaryType binaryType, long size)> executables =
+            GetDirectoryGameExecutables(directory, rootDirectory);
+        bool has32 = executables.Any(e => e.binaryType is BinaryType.BIT32);
+        bool has64 = executables.Any(e => e.binaryType is BinaryType.BIT64);
         return (has32, has64);
     }
 
@@ -289,8 +306,8 @@ internal sealed class Selection : IEquatable<Selection>
         bool has32 = false, has64 = false;
         foreach ((string _, BinaryType binaryType) in GetProxyDirectories())
         {
-            // An Unknown entry means the same directory contains both architectures, so treat both as
-            // present and only offer proxies that exist for both.
+            // Unknown here means the architecture is undeterminable, so treat both as present and only
+            // offer proxies that exist for both.
             has32 |= binaryType is BinaryType.BIT32 or BinaryType.Unknown;
             has64 |= binaryType is BinaryType.BIT64 or BinaryType.Unknown;
         }
@@ -405,38 +422,44 @@ internal sealed class Selection : IEquatable<Selection>
 
         try
         {
-            List<string> executables = [];
+            List<(string path, long size)> executables = [];
             foreach (string path in RootDirectory.EnumerateDirectory("*.exe", true))
             {
                 if (Program.Canceled)
                     return null;
-                if (RootDirectory.IsCommonIncorrectExecutable(path) || !path.TryGetFileBinaryType(out _))
+                if (IsIgnoredProxyExecutable(path, RootDirectory) || !path.TryGetFileBinaryType(out _))
                     continue;
-                executables.Add(path);
+                long size;
+                try
+                {
+                    size = new FileInfo(path).Length;
+                }
+                catch
+                {
+                    size = 0L;
+                }
+
+                executables.Add((path, size));
             }
 
             if (executables.Count == 0)
                 return null;
 
-            string rootExecutable = executables.FirstOrDefault(path =>
-                string.Equals(Path.GetDirectoryName(path), RootDirectory, StringComparison.OrdinalIgnoreCase));
-            if (rootExecutable is not null)
-                return rootExecutable;
+            // The primary executable anchors the proxy choice, so prefer the largest executable directly
+            // in the root directory: installers, launchers, and helpers are excluded above.
+            (string path, long size) rootExecutable = executables
+                .Where(e => string.Equals(Path.GetDirectoryName(e.path), RootDirectory,
+                    StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => e.size)
+                .FirstOrDefault();
+            if (rootExecutable.path is not null)
+                return rootExecutable.path;
 
             return executables
-                .OrderBy(path => path.Count(c => c is '\\' or '/'))
-                .ThenByDescending(path =>
-                {
-                    try
-                    {
-                        return new FileInfo(path).Length;
-                    }
-                    catch
-                    {
-                        return 0L;
-                    }
-                })
-                .First();
+                .OrderBy(e => e.path.Count(c => c is '\\' or '/'))
+                .ThenByDescending(e => e.size)
+                .First()
+                .path;
         }
         catch (Exception e)
         {
