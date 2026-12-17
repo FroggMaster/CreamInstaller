@@ -128,6 +128,12 @@ internal sealed partial class MainForm : CustomForm
             SplitterWidth = 6,
             TabStop = false
         };
+        // Keep the stacked panes evenly split as the window resizes.
+        stackedGamesLayout.Resize += (_, _) =>
+        {
+            if (stackedGamesLayout.Visible)
+                CenterGamesSplitter();
+        };
         tabsHostPanel = new Panel { Dock = DockStyle.Fill };
         tabsContentPanel = new Panel { Dock = DockStyle.Fill };
         tabsStrip = new FlowLayoutPanel
@@ -149,6 +155,7 @@ internal sealed partial class MainForm : CustomForm
 
         gamesHostPanel.Controls.Add(stackedGamesLayout);
         gamesHostPanel.Controls.Add(tabsHostPanel);
+        noneFoundLabel.BringToFront();
 
         newGamesTreeView.AfterCheck += OnTreeViewNodeCheckedChanged;
         installedGamesTreeView.AfterCheck += OnTreeViewNodeCheckedChanged;
@@ -1178,11 +1185,7 @@ internal sealed partial class MainForm : CustomForm
         progressLabelDLCs.Text = "";
         progressLabelDLCs.Visible = true;
         progressBar.Visible = true;
-        programsGroupBox.Size = programsGroupBox.Size with
-        {
-            Height = programsGroupBox.Size.Height - progressLabel.Size.Height - progressLabelGames.Size.Height -
-                     progressLabelDLCs.Size.Height - progressBar.Size.Height - 6
-        };
+        progressTable.Visible = true;
     }
 
     private void HideProgressBar()
@@ -1192,11 +1195,7 @@ internal sealed partial class MainForm : CustomForm
         progressLabelGames.Visible = false;
         progressLabelDLCs.Visible = false;
         progressBar.Visible = false;
-        programsGroupBox.Size = programsGroupBox.Size with
-        {
-            Height = programsGroupBox.Size.Height + progressLabel.Size.Height + progressLabelGames.Size.Height +
-                     progressLabelDLCs.Size.Height + progressBar.Size.Height + 6
-        };
+        progressTable.Visible = false;
     }
 
     internal void OnNodeRightClick(TreeNode node, Point location)
