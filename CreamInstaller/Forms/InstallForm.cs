@@ -124,9 +124,19 @@ internal sealed partial class InstallForm : CustomForm
         UpdateUser(
             $"{(uninstalling ? "Uninstalling" : "Installing")}" + $" {(uninstalling ? "from" : "for")} " +
             selection.Name + $" with root directory \"{selection.RootDirectory}\" . . . ", LogTextBox.Operation);
-        // Only the folder of the primary game executable holds the proxy, so the proxies in the other
-        // folders are removed.
         IReadOnlyList<(string directory, BinaryType binaryType)> proxyTargets = selection.GetProxyDirectories();
+        if (!uninstalling && (useCreamApiProxy || useSmokeApiProxy || useKoaloader) && proxyTargets.Count > 1)
+        {
+            UpdateUser(
+                $"Unable to identify a single game executable directory to host the proxy for {selection.Name}; " +
+                $"deploying the proxy to all {proxyTargets.Count} directories containing game executables.",
+                LogTextBox.Warning, info: false);
+            ProgramData.Log.Warn(
+                $"[Install] Multiple proxy target directories for {selection.Name} ({selection.Id}); " +
+                $"deploying to {proxyTargets.Count} directories: " +
+                string.Join(", ", proxyTargets.Select(target => target.directory)));
+        }
+        // Proxies in folders that are not proxy targets are leftovers and are removed.
         IEnumerable<string> invalidDirectories = (await selection.RootDirectory.GetExecutables())
             ?.Where(d => proxyTargets.All(s => s.directory != Path.GetDirectoryName(d.path)))
             .Select(d => Path.GetDirectoryName(d.path));

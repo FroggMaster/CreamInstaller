@@ -35,6 +35,8 @@ internal sealed class Selection : IEquatable<Selection>
 {
     internal const string DefaultProxy = "winmm";
 
+    private static readonly HashSet<string> ProxyModuleNames = BuildProxyModuleNames();
+
     internal static readonly ConcurrentDictionary<Selection, byte> All = new();
 
     internal readonly ConcurrentDictionary<string, SelectionDLC> DLCById = new();
@@ -65,6 +67,7 @@ internal sealed class Selection : IEquatable<Selection>
     private bool primaryExecutableResolved;
     private BinaryType primaryExecutableBinaryType = BinaryType.Unknown;
     private bool primaryExecutableBinaryTypeResolved;
+    private IReadOnlyList<(string directory, BinaryType binaryType)> cachedProxyDirectories;
 
     /// <summary>Native proxies only exist where a Steamworks unlocker is actually deployed.</summary>
     private bool NativeProxiesAvailable => Platform is Platform.Steam ||
@@ -186,32 +189,108 @@ internal sealed class Selection : IEquatable<Selection>
         };
     }
 
+    private static HashSet<string> BuildProxyModuleNames()
+    {
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string proxy in CreamAPI.ProxyDLLs.Concat(SmokeAPI.ProxyDLLs).Concat(Koaloader.GetProxyNames()))
+        {
+            if (string.IsNullOrWhiteSpace(proxy))
+                continue;
+            _ = names.Add(proxy.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? proxy : proxy + ".dll");
+        }
+
+        return names;
+    }
+
     /// <summary>
-    /// The executable directory that should receive the proxy DLL, which is the folder of the primary
-    /// game executable. A directory can hold only one proxy DLL per file name, so only the executable
-    /// the game actually launches is proxied.
+    /// The directories that should receive the proxy DLL. A directory can hold only one proxy DLL per
+    /// file name, so a directory is only clearly identifiable as the proxy host when its executable
+    /// loads a proxy-capable module (directly or through a DLL in the same folder). When that cannot
+    /// identify a single directory, every directory containing a game executable is targeted instead.
     /// </summary>
     internal IReadOnlyList<(string directory, BinaryType binaryType)> GetProxyDirectories()
     {
-        List<(string directory, BinaryType binaryType)> directories = [];
+        if (cachedProxyDirectories is not null)
+            return cachedProxyDirectories;
+        List<(string directory, BinaryType binaryType)> candidates = [];
+        HashSet<string> candidateDirectories = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((string directory, BinaryType binaryType) in ExecutableDirectories ?? [])
+            AddProxyCandidate(directory, binaryType);
         string primary = PrimaryExecutablePath;
-        if (primary is null)
-            return directories;
-        string directory = Path.GetDirectoryName(primary);
-        if (string.IsNullOrWhiteSpace(directory) || !directory.DirectoryExists())
-            return directories;
-        directories.Add((directory, ResolveDirectoryBinaryType(directory, PrimaryExecutableBinaryType)));
-        return directories;
+        string primaryDirectory = Path.GetDirectoryName(primary);
+        AddProxyCandidate(primaryDirectory, PrimaryExecutableBinaryType);
+
+        List<(string directory, BinaryType binaryType)> directories = [];
+        List<(string directory, BinaryType binaryType)> proxyHosts = [];
+        foreach ((string directory, BinaryType discoveredBinaryType) in candidates)
+        {
+            if (Program.Canceled)
+                break;
+            List<(string path, BinaryType binaryType, long size)> executables =
+                GetDirectoryGameExecutables(directory, RootDirectory);
+            if (executables.Count == 0)
+                continue;
+            BinaryType binaryType = ResolveDirectoryBinaryType(directory, discoveredBinaryType, executables);
+            (string directory, BinaryType binaryType) target = (directory, binaryType);
+            directories.Add(target);
+            if (DirectoryImportsProxyModule(directory, executables))
+                proxyHosts.Add(target);
+        }
+
+        // Deploy only to the folder that clearly loads a proxy when there is exactly one. Otherwise the
+        // right folder cannot be chosen reliably, so proxy every directory that contains a game executable.
+        IReadOnlyList<(string directory, BinaryType binaryType)> result = proxyHosts.Count == 1 ? proxyHosts : directories;
+        if (!Program.Canceled)
+            cachedProxyDirectories = result;
+        return result;
+
+        void AddProxyCandidate(string directory, BinaryType binaryType)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || !directory.DirectoryExists() ||
+                !candidateDirectories.Add(directory))
+                return;
+            candidates.Add((directory, binaryType));
+        }
+    }
+
+    /// <summary>
+    /// Whether a game executable in a directory loads any known proxy DLL directly, or loads a DLL from
+    /// the same directory that does. A proxy DLL placed elsewhere is not loaded by the executable.
+    /// </summary>
+    private static bool DirectoryImportsProxyModule(
+        string directory, IEnumerable<(string path, BinaryType binaryType, long size)> executables)
+    {
+        foreach ((string path, BinaryType _, long _) in executables)
+        {
+            if (!PeImports.TryGetImportedModules(path, out HashSet<string> imports) || imports.Count == 0)
+                continue;
+            if (imports.Overlaps(ProxyModuleNames))
+                return true;
+            foreach (string module in imports)
+            {
+                if (!module.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string localModule = Path.Combine(directory, module);
+                if (!localModule.FileExists() ||
+                    string.Equals(localModule, path, StringComparison.OrdinalIgnoreCase) ||
+                    !PeImports.TryGetImportedModules(localModule, out HashSet<string> moduleImports))
+                    continue;
+                if (moduleImports.Overlaps(ProxyModuleNames))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
     /// Resolves the single architecture a proxy DLL targets in a directory. The primary game executable
     /// anchors the choice so mixed directories are proxied for the executable the game actually launches.
     /// </summary>
-    private BinaryType ResolveDirectoryBinaryType(string directory, BinaryType discoveredBinaryType)
+    private BinaryType ResolveDirectoryBinaryType(string directory, BinaryType discoveredBinaryType,
+        List<(string path, BinaryType binaryType, long size)> executables = null)
     {
-        List<(string path, BinaryType binaryType, long size)> executables =
-            GetDirectoryGameExecutables(directory, RootDirectory);
+        executables ??= GetDirectoryGameExecutables(directory, RootDirectory);
         if (executables.Count == 0)
             return discoveredBinaryType;
         BinaryType anchor = BinaryType.Unknown;
@@ -391,8 +470,12 @@ internal sealed class Selection : IEquatable<Selection>
         {
             if (primaryExecutableResolved)
                 return primaryExecutablePath;
+            string executable = ResolvePrimaryExecutable();
+            // A canceled resolution is not a property of the game, so do not cache its null result.
+            if (executable is null && Program.Canceled)
+                return null;
+            primaryExecutablePath = executable;
             primaryExecutableResolved = true;
-            primaryExecutablePath = ResolvePrimaryExecutable();
             return primaryExecutablePath;
         }
     }
@@ -407,8 +490,10 @@ internal sealed class Selection : IEquatable<Selection>
         {
             if (primaryExecutableBinaryTypeResolved)
                 return primaryExecutableBinaryType;
-            primaryExecutableBinaryTypeResolved = true;
             string executable = PrimaryExecutablePath;
+            if (executable is null && Program.Canceled)
+                return BinaryType.Unknown;
+            primaryExecutableBinaryTypeResolved = true;
             if (executable is not null && executable.TryGetFileBinaryType(out BinaryType binaryType))
                 primaryExecutableBinaryType = binaryType;
             return primaryExecutableBinaryType;
