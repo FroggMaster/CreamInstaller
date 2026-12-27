@@ -410,10 +410,10 @@ internal sealed partial class TestGameForm : CustomForm
         EpicLibrary.TestManifests.Clear();
         UbisoftLibrary.TestGames.Clear();
         foreach (string dir in CreatedDirectories)
-            try { Directory.Delete(dir, true); } catch (Exception ex) { ProgramData.Log.Warn($"[TestGame] Cleanup deletion failed for {dir}: {ex.Message}"); }
+            try { SafeIO.DeleteDirectoryTree(dir); } catch (Exception ex) { ProgramData.Log.Warn($"[TestGame] Cleanup deletion failed for {dir}: {ex.Message}"); }
         CreatedDirectories.Clear();
         if (Directory.Exists(TestGamesRoot))
-            try { Directory.Delete(TestGamesRoot, true); } catch (Exception ex) { ProgramData.Log.Warn($"[TestGame] Cleanup failed to delete TestGames root: {ex.Message}"); }
+            try { SafeIO.DeleteDirectoryTree(TestGamesRoot); } catch (Exception ex) { ProgramData.Log.Warn($"[TestGame] Cleanup failed to delete TestGames root: {ex.Message}"); }
         // Remove any installed.json records for test games (e.g. if an unlocker was installed to a test game)
         List<InstalledGameRecord> installedRecords = ProgramData.ReadInstalledGames();
         int removed = installedRecords.RemoveAll(r => r.RootDirectory?.StartsWith(TestGamesRoot, StringComparison.OrdinalIgnoreCase) == true);

@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 using CreamInstaller;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
@@ -71,9 +70,6 @@ internal sealed class InstalledGameRecord
 
 internal static class ProgramData
 {
-    private static readonly string DirectoryPathOld =
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + @"\CreamInstaller";
-
     internal static readonly string DirectoryPath =
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + @"\CreamInstaller";
 
@@ -236,11 +232,9 @@ internal static event Action<LogEventArgs> OnLog;
         }
     }
 
-    internal static async Task Setup(Form form = null)
+    internal static async Task Setup()
         => await Task.Run(() =>
         {
-            MigrateLegacyDirectory(form);
-
             DirectoryPath.CreateDirectory();
             if (!AppInfoVersionPath.FileExists() ||
                 !Version.TryParse(AppInfoVersionPath.ReadFile(), out Version version) ||
@@ -266,45 +260,8 @@ internal static event Action<LogEventArgs> OnLog;
 
             // cleanup legacy paths no longer used
             string oldCooldown = DirectoryPath + @"\cooldown";
-            try { if (Directory.Exists(oldCooldown)) Directory.Delete(oldCooldown, true); } catch { }
+            oldCooldown.DeleteDirectory();
         });
-
-    private static void MigrateLegacyDirectory(Form form)
-    {
-        if (!DirectoryPathOld.DirectoryExists())
-            return;
-
-        string backupPath = DirectoryPath + ".bak";
-
-        // A leftover backup means an earlier migration was interrupted after the destination was
-        // moved aside; restore it before retrying so the destination is never lost.
-        if (backupPath.DirectoryExists())
-        {
-            DirectoryPath.DeleteDirectory();
-            backupPath.MoveDirectory(DirectoryPath);
-        }
-
-        // Preserve the existing destination instead of destroying it, then only migrate once the
-        // destination is free.
-        if (DirectoryPath.DirectoryExists())
-            DirectoryPath.MoveDirectory(backupPath);
-        if (DirectoryPath.DirectoryExists())
-            return;
-
-        DirectoryPathOld.MoveDirectory(DirectoryPath, true, form);
-
-        if (DirectoryPathOld.DirectoryExists())
-        {
-            // The migration did not complete; restore the previous destination.
-            DirectoryPath.DeleteDirectory();
-            backupPath.MoveDirectory(DirectoryPath);
-        }
-        else
-        {
-            // The migration completed; the superseded destination is no longer needed.
-            backupPath.DeleteDirectory();
-        }
-    }
 
     private static void MigrateOldPath(string oldPath, string newPath)
     {

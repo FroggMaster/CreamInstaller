@@ -930,7 +930,7 @@ internal sealed partial class MainForm : CustomForm
             SetGameTreesEnabled(false);
             progressLabel.Text = "Waiting for user to select which programs/games to scan . . .";
             ShowProgressBar();
-            await ProgramData.Setup(this);
+            await ProgramData.Setup();
             ProgramData.ClearLog();
             ProgramData.Log.Info($"[Scan] CreamInstaller {Program.Version} — scan started at {DateTime.Now:yyyy-MM-dd HH:mm:ss}", LogDestination.Scan);
         bool scan = forceScan;

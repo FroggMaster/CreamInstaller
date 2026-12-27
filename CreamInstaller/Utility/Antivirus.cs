@@ -156,12 +156,33 @@ internal static class Antivirus
     {
         if (string.IsNullOrWhiteSpace(path))
             return false;
-        string normalized = Normalize(path);
-        foreach (string exclusion in GetExclusions())
-            if (IsCoveredBy(normalized, exclusion))
-                return true;
+        IReadOnlyList<string> exclusions = GetExclusions();
+        foreach (string candidate in GetExclusionCandidates(path))
+            foreach (string exclusion in exclusions)
+                if (IsCoveredBy(Normalize(candidate), exclusion))
+                    return true;
 
         return false;
+    }
+
+    /// <summary>
+    /// The paths that can hold the exclusion for a file. A file that is reached through a junction
+    /// is scanned at its real location, so both the given path and the real one are checked.
+    /// </summary>
+    private static List<string> GetExclusionCandidates(string path)
+    {
+        List<string> candidates = [path];
+        string resolved = path.ResolveFinalPath();
+        if (!string.IsNullOrWhiteSpace(resolved) && !resolved.Equals(path, StringComparison.OrdinalIgnoreCase))
+            candidates.Add(resolved);
+        string directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            string resolvedDirectory = directory.ResolveFinalPath();
+            if (!string.IsNullOrWhiteSpace(resolvedDirectory))
+                candidates.Add(resolvedDirectory);
+        }
+        return candidates;
     }
 
     /// <summary>Whether the path is the excluded path itself or is inside the excluded folder.</summary>
@@ -233,20 +254,28 @@ internal static class Antivirus
     }
 
     /// <summary>
-    /// Builds the elevated command that adds the exclusion and reports the outcome. The Defender cmdlet
-    /// takes both files and folders through the same parameter, so a file path excludes only that file.
-    /// The command also reports an exclusion that is already in place, so it is not added twice.
+    /// Builds the elevated command that adds the exclusions and reports the outcome. The Defender
+    /// cmdlet takes both files and folders through the same parameter, so a file path excludes only
+    /// that file. The command also reports an exclusion that is already in place, so it is not added
+    /// twice.
     /// </summary>
-    internal static string BuildExclusionScript(string path, string resultFile) =>
-        "$ErrorActionPreference = 'Stop'; " +
-        "$existing = @(); " +
-        "try { $existing += (Get-Item 'HKLM:\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths')" +
-        ".GetValueNames() } catch {} " +
-        $"if ($existing -contains '{Escape(path)}') {{ " +
-        $"Set-Content -LiteralPath '{Escape(resultFile)}' -Value 'EXISTS' }} else {{ " +
-        $"try {{ Add-MpPreference -ExclusionPath '{Escape(path)}'; " +
-        $"Set-Content -LiteralPath '{Escape(resultFile)}' -Value 'OK' }} " +
-        $"catch {{ Set-Content -LiteralPath '{Escape(resultFile)}' -Value ('FAIL: ' + $_.Exception.Message) }} }}";
+    internal static string BuildExclusionScript(IEnumerable<string> paths, string resultFile)
+    {
+        string list = string.Join(", ", paths.Select(path => "'" + Escape(path) + "'"));
+        return "$ErrorActionPreference = 'Stop'; " +
+            "$existing = @(); " +
+            "try { $existing += (Get-Item 'HKLM:\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths')" +
+            ".GetValueNames() } catch {} " +
+            "try { $existing += (Get-MpPreference).ExclusionsPath } catch {} " +
+            "$added = 0; $known = 0; $reason = ''; " +
+            $"foreach ($path in @({list})) {{ " +
+            "if ($existing -contains $path) { $known++ } else { " +
+            "try { Add-MpPreference -ExclusionPath $path; $added++ } " +
+            "catch { $reason = $_.Exception.Message } } } " +
+            $"if ($added -gt 0) {{ Set-Content -LiteralPath '{Escape(resultFile)}' -Value 'OK' }} " +
+            $"elseif ($known -gt 0) {{ Set-Content -LiteralPath '{Escape(resultFile)}' -Value 'EXISTS' }} " +
+            $"else {{ Set-Content -LiteralPath '{Escape(resultFile)}' -Value ('FAIL: ' + $reason) }}";
+    }
 
     /// <summary>
     /// Adds a Microsoft Defender exclusion for the given file or folder. The command runs elevated, so
@@ -264,7 +293,13 @@ internal static class Antivirus
         string resultFile = Path.Combine(Path.GetTempPath(), $"CreamInstaller-exclusion-{Guid.NewGuid():N}.txt");
         try
         {
-            string script = BuildExclusionScript(path, resultFile);
+            List<string> targets = [path];
+            // The file is reached through the given path, while protection software scans the real
+            // location, so both are excluded.
+            string resolved = path.ResolveFinalPath();
+            if (!string.IsNullOrWhiteSpace(resolved) && !resolved.Equals(path, StringComparison.OrdinalIgnoreCase))
+                targets.Add(resolved);
+            string script = BuildExclusionScript(targets, resultFile);
             ProcessStartInfo startInfo = new()
             {
                 FileName = "powershell.exe",
@@ -315,7 +350,10 @@ internal static class Antivirus
             // checks for a missing or unreadable file and redeploys it.
             ProgramData.Log.Info($"[Antivirus] Added a Microsoft Defender exclusion | Path: {path}",
                 LogDestination.Unlocker);
-            string label = string.Equals(path, blockedFile, StringComparison.OrdinalIgnoreCase) ? "file" : "folder";
+            string label = string.Equals(path, blockedFile, StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(blockedFile.ResolveFinalPath(), path, StringComparison.OrdinalIgnoreCase)
+                ? "file"
+                : "folder";
             Report($"Exclusion added for {label}: {path}", LogTextBox.Success);
             return true;
         }

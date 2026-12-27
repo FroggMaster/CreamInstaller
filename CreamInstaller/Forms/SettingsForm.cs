@@ -103,7 +103,7 @@ internal sealed partial class SettingsForm : CustomForm
             }
             foreach (string dir in Directory.GetDirectories(cachePath))
             {
-                try { Directory.Delete(dir, true); } catch { /* skip locked dirs */ }
+                try { dir.DeleteDirectory(); } catch { /* skip locked dirs */ }
             }
         }
 
@@ -126,7 +126,7 @@ internal sealed partial class SettingsForm : CustomForm
         string steamCmdPath = ProgramData.DirectoryPath + @"\SteamCMD";
         await Task.Run(() =>
         {
-            try { Directory.Delete(steamCmdPath, true); } catch { /* directory may not exist */ }
+            try { steamCmdPath.DeleteDirectory(); } catch { /* directory may not exist */ }
         });
 
         Progress<int> progress = new();

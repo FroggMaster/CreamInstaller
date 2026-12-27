@@ -13,6 +13,9 @@ namespace CreamInstaller.Utility;
 
 internal static class SafeIO
 {
+    /// <summary>The deepest directory tree that is enumerated, as a backstop against a link loop.</summary>
+    private const int MaxDirectoryDepth = 64;
+
     internal static bool DirectoryExists(this string directoryPath) => Directory.Exists(directoryPath);
 
     internal static void CreateDirectory(this string directoryPath, bool crucial = false, Form form = null)
@@ -38,19 +41,10 @@ internal static class SafeIO
     {
         if (!directoryPath.DirectoryExists())
             return;
-        // Directory.Move cannot move a directory across volumes (different path roots); fall back to a
-        // recursive copy followed by deletion of the source so the migration still succeeds.
-        bool acrossVolumes = !AreSameVolume(directoryPath, newDirectoryPath);
         while (!Program.Canceled)
             try
             {
-                if (acrossVolumes)
-                {
-                    CopyDirectory(directoryPath, newDirectoryPath);
-                    Directory.Delete(directoryPath, true);
-                }
-                else
-                    Directory.Move(directoryPath, newDirectoryPath);
+                MoveDirectoryContent(directoryPath, newDirectoryPath);
                 return;
             }
             catch (Exception e)
@@ -61,10 +55,37 @@ internal static class SafeIO
             }
     }
 
+    /// <summary>
+    /// Moves a directory to another location. A junction can put the real content of a folder on
+    /// another volume while its path says otherwise, and a directory cannot be renamed across
+    /// volumes, so the content is copied and the source is removed in that case.
+    /// </summary>
+    private static void MoveDirectoryContent(string source, string destination)
+    {
+        if (!AreSameVolume(source, destination))
+        {
+            CopyDirectory(source, destination);
+            DeleteDirectoryTree(source);
+            return;
+        }
+
+        try
+        {
+            Directory.Move(source, destination);
+        }
+        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && !Directory.Exists(destination))
+        {
+            // The real location of the source is on another volume, which the volume comparison did
+            // not catch, so the content is copied instead of renamed.
+            CopyDirectory(source, destination);
+            DeleteDirectoryTree(source);
+        }
+    }
+
     private static bool AreSameVolume(string firstPath, string secondPath)
     {
-        string firstRoot = Path.GetPathRoot(Path.GetFullPath(firstPath));
-        string secondRoot = Path.GetPathRoot(Path.GetFullPath(secondPath));
+        string firstRoot = Path.GetPathRoot(firstPath.ResolveFinalPath());
+        string secondRoot = Path.GetPathRoot(secondPath.ResolveFinalPath());
         return string.Equals(firstRoot, secondRoot, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -74,17 +95,89 @@ internal static class SafeIO
         foreach (string file in Directory.EnumerateFiles(sourceDirectory))
             File.Copy(file, Path.Combine(destinationDirectory, Path.GetFileName(file)), true);
         foreach (string subDirectory in Directory.EnumerateDirectories(sourceDirectory))
+        {
+            // A link is not followed, because its target holds data that does not belong to the
+            // folder that is being copied.
+            if (IsReparsePoint(subDirectory))
+                continue;
             CopyDirectory(subDirectory, Path.Combine(destinationDirectory, Path.GetFileName(subDirectory)));
+        }
+    }
+
+    /// <summary>
+    /// Deletes a directory tree without following any junction or symbolic link in it. The target
+    /// of a link is never deleted, only the link itself, and a link is never descended into.
+    /// </summary>
+    internal static void DeleteDirectoryTree(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+            return;
+
+        FileAttributes attributes;
+        try
+        {
+            attributes = File.GetAttributes(directoryPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return;
+        }
+
+        if (attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            // Only the link is removed, the data it points to stays where it is.
+            if (attributes.HasFlag(FileAttributes.Directory))
+                Directory.Delete(directoryPath, false);
+            else
+                File.Delete(directoryPath);
+            return;
+        }
+
+        if (!attributes.HasFlag(FileAttributes.Directory))
+        {
+            DeleteFileContent(directoryPath, attributes);
+            return;
+        }
+
+        foreach (string entry in Directory.EnumerateFileSystemEntries(directoryPath))
+            DeleteDirectoryTree(entry);
+        Directory.Delete(directoryPath, false);
+    }
+
+    private static void DeleteFileContent(string filePath, FileAttributes attributes)
+    {
+        if (attributes.HasFlag(FileAttributes.ReadOnly))
+            File.SetAttributes(filePath, attributes & ~FileAttributes.ReadOnly);
+        File.Delete(filePath);
+    }
+
+    /// <summary>Whether the path is a junction or a symbolic link.</summary>
+    internal static bool IsReparsePoint(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        try
+        {
+            return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static void DeleteDirectory(this string directoryPath, bool crucial = false, Form form = null)
     {
-        if (!directoryPath.DirectoryExists())
+        if (!directoryPath.DirectoryExists() && !IsReparsePoint(directoryPath))
             return;
         while (!Program.Canceled)
             try
             {
-                Directory.Delete(directoryPath, true);
+                DeleteDirectoryTree(directoryPath);
                 return;
             }
             catch (Exception e)
@@ -106,8 +199,7 @@ internal static class SafeIO
             try
             {
                 return subdirectories
-                    ? Directory.EnumerateFiles(directoryPath, filePattern,
-                        new EnumerationOptions { RecurseSubdirectories = true })
+                    ? EnumerateFilesRecursively(directoryPath, filePattern)
                     : Directory.EnumerateFiles(directoryPath, filePattern);
             }
             catch (Exception e)
@@ -121,6 +213,47 @@ internal static class SafeIO
         return [];
     }
 
+    /// <summary>
+    /// Enumerates the files of a directory tree. A junction or symbolic link is descended into, so
+    /// nothing inside it is missed, but every real directory is only visited once. That keeps a
+    /// link that points back into the tree from making the enumeration endless.
+    /// </summary>
+    private static IEnumerable<string> EnumerateFilesRecursively(string directoryPath, string filePattern)
+    {
+        HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase) { DirectoryIdentity(directoryPath) };
+        foreach (string file in EnumerateFilesRecursively(directoryPath, filePattern, visited, 0))
+            yield return file;
+    }
+
+    private static IEnumerable<string> EnumerateFilesRecursively(string directoryPath, string filePattern,
+        HashSet<string> visited, int depth)
+    {
+        foreach (string file in Directory.EnumerateFiles(directoryPath, filePattern, new EnumerationOptions
+        {
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+        }))
+            yield return file;
+        if (depth >= MaxDirectoryDepth)
+            yield break;
+        foreach (string directory in EnumerateVisibleDirectories(directoryPath))
+        {
+            if (!visited.Add(DirectoryIdentity(directory)))
+                continue;
+            foreach (string file in EnumerateFilesRecursively(directory, filePattern, visited, depth + 1))
+                yield return file;
+        }
+    }
+
+    /// <summary>The subdirectories of a directory, without the hidden and system ones.</summary>
+    private static IEnumerable<string> EnumerateVisibleDirectories(string directoryPath)
+        => Directory.EnumerateDirectories(directoryPath, "*", new EnumerationOptions
+        {
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+        });
+
+    /// <summary>The real location of a directory, which is what identifies it inside a tree.</summary>
+    private static string DirectoryIdentity(string path) => path.ResolveFinalPath();
+
     internal static IEnumerable<string> EnumerateSubdirectories(this string directoryPath, string directoryPattern,
         bool subdirectories = false,
         bool crucial = false, Form form = null)
@@ -131,8 +264,7 @@ internal static class SafeIO
             try
             {
                 return subdirectories
-                    ? Directory.EnumerateDirectories(directoryPath, directoryPattern,
-                        new EnumerationOptions { RecurseSubdirectories = true })
+                    ? EnumerateSubdirectoriesRecursively(directoryPath, directoryPattern)
                     : Directory.EnumerateDirectories(directoryPath, directoryPattern);
             }
             catch (Exception e)
@@ -144,6 +276,37 @@ internal static class SafeIO
             }
 
         return [];
+    }
+
+    /// <summary>
+    /// Enumerates the subdirectories of a directory tree. A junction or symbolic link is descended
+    /// into, so nothing inside it is missed, but every real directory is only visited once. That
+    /// keeps a link that points back into the tree from making the enumeration endless.
+    /// </summary>
+    private static IEnumerable<string> EnumerateSubdirectoriesRecursively(string directoryPath,
+        string directoryPattern)
+    {
+        HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase) { DirectoryIdentity(directoryPath) };
+        foreach (string directory in EnumerateSubdirectoriesRecursively(directoryPath, directoryPattern, visited, 0))
+            yield return directory;
+    }
+
+    private static IEnumerable<string> EnumerateSubdirectoriesRecursively(string directoryPath,
+        string directoryPattern, HashSet<string> visited, int depth)
+    {
+        foreach (string directory in Directory.EnumerateDirectories(directoryPath, directoryPattern,
+            new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System }))
+            yield return directory;
+        if (depth >= MaxDirectoryDepth)
+            yield break;
+        foreach (string directory in EnumerateVisibleDirectories(directoryPath))
+        {
+            if (!visited.Add(DirectoryIdentity(directory)))
+                continue;
+            foreach (string subDirectory in EnumerateSubdirectoriesRecursively(directory, directoryPattern, visited,
+                depth + 1))
+                yield return subDirectory;
+        }
     }
 
     internal static bool FileExists(this string filePath) => File.Exists(filePath);
