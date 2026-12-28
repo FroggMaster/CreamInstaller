@@ -461,7 +461,7 @@ internal static class SafeIO
         {
             // The unlocker components are known good, so the protection product is the problem here.
             // Never repeat its wording, which tells the user the file is a virus.
-            Antivirus.Report($"Protection software blocked access to: {path}", LogTextBox.Warning);
+            Antivirus.Report($"Protection software blocked access to: {path}", LogLevel.Warning);
             if (Antivirus.IsDefenderActive())
             {
                 exclusionFile = Antivirus.GetExclusionTarget(filePath);
@@ -470,12 +470,12 @@ internal static class SafeIO
                 fileExcluded = exclusionFile is not null && Antivirus.HasExclusion(exclusionFile);
                 folderExcluded = exclusionFolder is not null && Antivirus.HasExclusion(exclusionFolder);
                 if (fileExcluded)
-                    Antivirus.Report($"Windows Defender already excludes: {exclusionFile}", LogTextBox.Warning);
+                    Antivirus.Report($"Windows Defender already excludes: {exclusionFile}", LogLevel.Warning);
             }
             else
                 Antivirus.Report("Microsoft Defender is not the active protection, so an exclusion cannot " +
                                  "be added automatically. Add it manually in your antivirus software.",
-                    LogTextBox.Warning);
+                    LogLevel.Warning);
 
             description = Antivirus.BuildBlockedDescription(message, path, exclusionFile, fileExcluded,
                 folderExcluded);
@@ -508,7 +508,7 @@ internal static class SafeIO
                 if (fileExcluded && !Antivirus.WaitForUnblock(exclusionFile))
                     Antivirus.Report(
                         $"Windows is still blocking {Path.GetFileName(exclusionFile)}, " +
-                        "press retry in a moment", LogTextBox.Warning);
+                        "press retry in a moment", LogLevel.Warning);
                 return DialogResult.OK;
             }
             string exclusionPath = result is DialogForm.FileExclusionResult
@@ -525,20 +525,20 @@ internal static class SafeIO
                     if (!Antivirus.WaitForUnblock(exclusionFile))
                         Antivirus.Report(
                             $"Windows is still blocking {Path.GetFileName(exclusionFile)}, " +
-                            "press retry in a moment", LogTextBox.Warning);
+                            "press retry in a moment", LogLevel.Warning);
                     // Protection software usually removes the file it blocked, so it is written again
                     // before the caller retries the operation.
                     if (exclusionFile is not null && !Antivirus.CanReadFile(exclusionFile))
                         Antivirus.Report(
                             $"Warning: {Path.GetFileName(exclusionFile)} is missing, AntiVirus may have removed it, " +
-                            "redeploying", LogTextBox.Warning);
+                            "redeploying", LogLevel.Warning);
                     _ = Antivirus.TryRedeploy(exclusionFile);
                     // The file that was just written can be blocked again while it is scanned, so wait
                     // for it as well. Otherwise the caller retries into the same block.
                     if (!Antivirus.WaitForUnblock(exclusionFile))
                         Antivirus.Report(
                             $"Windows is still scanning {Path.GetFileName(exclusionFile)}, " +
-                            "press retry in a moment", LogTextBox.Warning);
+                            "press retry in a moment", LogLevel.Warning);
                     return DialogResult.OK; // The blocked operation is retried by the caller.
                 }
                 using DialogForm errorForm = new(form);

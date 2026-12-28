@@ -143,7 +143,7 @@ internal static class ParadoxLauncher
                 {
                     steamOriginalSdk32.WriteResource(api32);
                     if (installForm is not null)
-                        installForm.UpdateUser("Corrected Steamworks: " + api32, LogTextBox.Action);
+                        ProgramData.Log.Info($"[ParadoxLauncher] Corrected Steamworks: {api32}", LogDestination.Unlocker);
                     else
                         dialogText.AppendLine("Corrected Steamworks: " + api32);
                     neededRepair = true;
@@ -153,7 +153,7 @@ internal static class ParadoxLauncher
                 {
                     steamOriginalSdk64.WriteResource(api64);
                     if (installForm is not null)
-                        installForm.UpdateUser("Corrected Steamworks: " + api64, LogTextBox.Action);
+                        ProgramData.Log.Info($"[ParadoxLauncher] Corrected Steamworks: {api64}", LogDestination.Unlocker);
                     else
                         dialogText.AppendLine("Corrected Steamworks: " + api64);
                     neededRepair = true;
@@ -170,7 +170,7 @@ internal static class ParadoxLauncher
                 {
                     epicOriginalSdk32.WriteResource(api32);
                     if (installForm is not null)
-                        installForm.UpdateUser("Corrected Epic Online Services: " + api32, LogTextBox.Action);
+                        ProgramData.Log.Info($"[ParadoxLauncher] Corrected Epic Online Services: {api32}", LogDestination.Unlocker);
                     else
                         dialogText.AppendLine("Corrected Epic Online Services: " + api32);
                     neededRepair = true;
@@ -180,7 +180,7 @@ internal static class ParadoxLauncher
                 {
                     epicOriginalSdk64.WriteResource(api64);
                     if (installForm is not null)
-                        installForm.UpdateUser("Corrected Epic Online Services: " + api64, LogTextBox.Action);
+                        ProgramData.Log.Info($"[ParadoxLauncher] Corrected Epic Online Services: {api64}", LogDestination.Unlocker);
                     else
                         dialogText.AppendLine("Corrected Epic Online Services: " + api64);
                     neededRepair = true;
@@ -195,7 +195,7 @@ internal static class ParadoxLauncher
                 if (neededRepair)
                 {
                     if (installForm is not null)
-                        installForm.UpdateUser("Paradox Launcher successfully repaired!", LogTextBox.Action);
+                        ProgramData.Log.Info("[ParadoxLauncher] Repair completed successfully", LogDestination.Unlocker);
                     else
                     {
                         dialogText.AppendLine("\nParadox Launcher successfully repaired!");
@@ -206,7 +206,7 @@ internal static class ParadoxLauncher
                 }
 
                 if (installForm is not null)
-                    installForm.UpdateUser("Paradox Launcher did not need to be repaired.", LogTextBox.Success);
+                    ProgramData.Log.Info("[ParadoxLauncher] No repair was needed", LogDestination.Unlocker);
                 else
                     _ = dialogForm.Show(SystemIcons.Information, "Paradox Launcher does not need to be repaired.",
                         customFormText: "Paradox Launcher");

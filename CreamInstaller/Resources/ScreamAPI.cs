@@ -58,23 +58,21 @@ internal static class ScreamAPI
         if (config.FileExists())
         {
             config.DeleteFile();
-            installForm?.UpdateUser($"Deleted unnecessary configuration: {Path.GetFileName(config)}", LogTextBox.Action,
-                false);
+            ProgramData.Log.Info($"[ScreamAPI] Deleted unnecessary configuration: {Path.GetFileName(config)} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         }
         ProgramData.Log.Info($"[ScreamAPI] Generating configuration with {overrideCatalogItems.Count} locked catalog items, {injectedEntitlements.Count} injected entitlements | Config: {config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         config.CreateFile(true, installForm)?.Close();
         StreamWriter writer = new(config, true, Encoding.UTF8);
         WriteConfig(writer,
             new(overrideCatalogItems.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String),
-            new(injectedEntitlements.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String),
-            installForm);
+            new(injectedEntitlements.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String));
         writer.Flush();
         writer.Close();
         ProgramData.Log.Info($"[ScreamAPI] Configuration generated: {config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
     }
 
     private static void WriteConfig(StreamWriter writer, SortedList<string, SelectionDLC> overrideCatalogItems,
-        SortedList<string, SelectionDLC> injectedEntitlements, InstallForm installForm = null)
+        SortedList<string, SelectionDLC> injectedEntitlements)
     {
         writer.WriteLine("{");
         /*writer.WriteLine("  \"$schema\": \"https://raw.githubusercontent.com/acidicoala/ScreamAPI/refs/tags/v4.0.0/res/ScreamAPI.schema.json\",");*/
@@ -92,10 +90,6 @@ internal static class ScreamAPI
             {
                 SelectionDLC selectionDlc = pair.Value;
                 writer.WriteLine($"      \"{selectionDlc.Id}\": \"locked\"{(pair.Equals(lastOverrideCatalogItem) ? "" : ",")}");
-                installForm?.UpdateUser(
-                    $"Added locked catalog item to ScreamAPI.json with id {selectionDlc.Id} ({selectionDlc.Name})",
-                    LogTextBox.Action,
-                    false);
             }
 
             writer.WriteLine("  },");
@@ -114,10 +108,7 @@ internal static class ScreamAPI
             {
                 SelectionDLC selectionDlc = pair.Value;
                 writer.WriteLine($"      \"{selectionDlc.Id}\"{(pair.Equals(lastEntitlement) ? "" : ",")}");
-                installForm?.UpdateUser(
-                    $"Added injected entitlement to ScreamAPI.json with id {selectionDlc.Id} ({selectionDlc.Name})",
-                    LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[ScreamAPI] Added injected entitlement to ScreamAPI.json with id {selectionDlc.Id} ({selectionDlc.Name})", LogDestination.Unlocker);
             }
 
             writer.WriteLine("    ]");
@@ -144,12 +135,10 @@ internal static class ScreamAPI
                 if (api32.FileExists())
                 {
                     api32.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted ScreamAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[ScreamAPI] Deleted ScreamAPI: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api32_o.MoveFile(api32!);
-                installForm?.UpdateUser($"Restored EOS: {Path.GetFileName(api32_o)} -> {Path.GetFileName(api32)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[ScreamAPI] Restored original EOSSDK-Win32-Shipping.dll from backup", LogDestination.Unlocker);
             }
 
@@ -158,12 +147,10 @@ internal static class ScreamAPI
                 if (api64.FileExists())
                 {
                     api64.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted ScreamAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[ScreamAPI] Deleted ScreamAPI: {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api64_o.MoveFile(api64!);
-                installForm?.UpdateUser($"Restored EOS: {Path.GetFileName(api64_o)} -> {Path.GetFileName(api64)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[ScreamAPI] Restored original EOSSDK-Win64-Shipping.dll from backup", LogDestination.Unlocker);
             }
 
@@ -175,14 +162,13 @@ internal static class ScreamAPI
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[ScreamAPI] Deleted config: {config}", LogDestination.Unlocker);
             }
 
             if (log.FileExists())
             {
                 log.DeleteFile();
-                installForm?.UpdateUser($"Deleted log: {Path.GetFileName(log)}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[ScreamAPI] Deleted log: {Path.GetFileName(log)} | Directory: {directory}", LogDestination.Unlocker);
             }
             ProgramData.Log.Info($"[ScreamAPI] Uninstall completed for directory: {directory}", LogDestination.Unlocker);
         });
@@ -197,31 +183,25 @@ internal static class ScreamAPI
             if (api32.FileExists() && !api32_o.FileExists())
             {
                 api32.MoveFile(api32_o!, true);
-                installForm?.UpdateUser($"Renamed EOS: {Path.GetFileName(api32)} -> {Path.GetFileName(api32_o)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[ScreamAPI] Backed up EOSSDK-Win32-Shipping.dll", LogDestination.Unlocker);
             }
 
             if (api32_o.FileExists())
             {
                 "ScreamAPI.EOSSDK-Win32-Shipping.dll".WriteManifestResource(api32);
-                installForm?.UpdateUser($"Wrote ScreamAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
-                ProgramData.Log.Info($"[ScreamAPI] Wrote 32-bit ScreamAPI DLL", LogDestination.Unlocker);
+                ProgramData.Log.Info($"[ScreamAPI] Wrote 32-bit ScreamAPI DLL | Path: {api32}", LogDestination.Unlocker);
             }
 
             if (api64.FileExists() && !api64_o.FileExists())
             {
                 api64.MoveFile(api64_o!, true);
-                installForm?.UpdateUser($"Renamed EOS: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[ScreamAPI] Backed up EOSSDK-Win64-Shipping.dll", LogDestination.Unlocker);
             }
 
             if (api64_o.FileExists())
             {
                 "ScreamAPI.EOSSDK-Win64-Shipping.dll".WriteManifestResource(api64);
-                installForm?.UpdateUser($"Wrote ScreamAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
-                ProgramData.Log.Info($"[ScreamAPI] Wrote 64-bit ScreamAPI DLL", LogDestination.Unlocker);
+                ProgramData.Log.Info($"[ScreamAPI] Wrote 64-bit ScreamAPI DLL | Path: {api64}", LogDestination.Unlocker);
             }
 
             if (generateConfig)

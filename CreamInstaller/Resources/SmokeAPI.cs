@@ -129,16 +129,13 @@ internal static class SmokeAPI
         if (old_config.FileExists())
         {
             old_config.DeleteFile();
-            installForm?.UpdateUser($"Deleted old configuration: {Path.GetFileName(old_config)}", LogTextBox.Action,
-                false);
             ProgramData.Log.Info($"[SmokeAPI] Deleted old config: {old_config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         }
 
         if (config.FileExists())
         {
             config.DeleteFile();
-            installForm?.UpdateUser($"Deleted unnecessary configuration: {Path.GetFileName(config)}", LogTextBox.Action,
-                false);
+            ProgramData.Log.Info($"[SmokeAPI] Deleted unnecessary configuration: {Path.GetFileName(config)} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         }
         ProgramData.Log.Info($"[SmokeAPI] Generating configuration with {overrideDlc.Count} locked DLCs, {injectDlc.Count} injected DLCs | Config: {config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         // The configuration is built and parsed in memory first so a malformed file is never left
@@ -147,7 +144,7 @@ internal static class SmokeAPI
             new(extraApps.ToDictionary(extraApp => extraApp.Key, extraApp => extraApp.Value),
                 PlatformIdComparer.String),
             new(overrideDlc.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String),
-            new(injectDlc.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String), installForm);
+            new(injectDlc.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String));
         ValidateConfig(configContent, selection);
         config.CreateFile(true, installForm)?.Close();
         using (StreamWriter writer = new(config, true, Encoding.UTF8))
@@ -183,8 +180,7 @@ internal static class SmokeAPI
 
     private static string WriteConfig(string appId,
         SortedList<string, (string name, SortedList<string, SelectionDLC> injectDlc)> extraApps,
-        SortedList<string, SelectionDLC> overrideDlc, SortedList<string, SelectionDLC> injectDlc,
-        InstallForm installForm = null)
+        SortedList<string, SelectionDLC> overrideDlc, SortedList<string, SelectionDLC> injectDlc)
     {
         using StringWriter writer = new();
         writer.WriteLine("{");
@@ -209,10 +205,6 @@ internal static class SmokeAPI
                 SelectionDLC selectionDlc = pair.Value;
                 writer.WriteLine(
                     $"    {JsonString(selectionDlc.Id)}: \"locked\"{(pair.Equals(lastOverrideDlc) ? "" : ",")}");
-                installForm?.UpdateUser(
-                    $"Added locked DLC to SmokeAPI.config.json with appid {selectionDlc.Id} ({selectionDlc.Name})",
-                    LogTextBox.Action,
-                    false);
             }
 
             writer.WriteLine("  },");
@@ -235,10 +227,6 @@ internal static class SmokeAPI
                     SelectionDLC selectionDlc = pair.Value;
                     writer.WriteLine(
                         $"        {JsonString(selectionDlc.Id)}: {JsonString(selectionDlc.Name)}{(pair.Equals(lastInjectDlc) ? "" : ",")}");
-                    installForm?.UpdateUser(
-                        $"Added extra DLC to SmokeAPI.config.json with appid {selectionDlc.Id} ({selectionDlc.Name})",
-                        LogTextBox.Action,
-                        false);
                 }
 
                 writer.WriteLine("      }");
@@ -256,16 +244,13 @@ internal static class SmokeAPI
                     (string _ /*extraAppName*/, SortedList<string, SelectionDLC> extraInjectDlc) = pair.Value;
                     writer.WriteLine($"    {JsonString(extraAppId)}: {{");
                     writer.WriteLine("      \"dlcs\": {");
-                    //installForm?.UpdateUser($"Added extra app to SmokeAPI.config.json with appid {extraAppId} ({extraAppName})", LogTextBox.Action, false);
+                    //ProgramData.Log.Info($"[SmokeAPI] Added extra app to SmokeAPI.config.json with appid {extraAppId} ({extraAppName})", LogDestination.Unlocker);
                     KeyValuePair<string, SelectionDLC> lastExtraAppDlc = extraInjectDlc.Last();
                     foreach (KeyValuePair<string, SelectionDLC> extraPair in extraInjectDlc)
                     {
                         SelectionDLC selectionDlc = extraPair.Value;
                         writer.WriteLine(
                             $"        {JsonString(selectionDlc.Id)}: {JsonString(selectionDlc.Name)}{(extraPair.Equals(lastExtraAppDlc) ? "" : ",")}");
-                        installForm?.UpdateUser(
-                            $"Added extra DLC to SmokeAPI.config.json with appid {selectionDlc.Id} ({selectionDlc.Name})",
-                            LogTextBox.Action, false);
                     }
 
                     writer.WriteLine("      }");
@@ -283,14 +268,13 @@ internal static class SmokeAPI
         return writer.ToString();
     }
 
-    private static void DeleteCreamApiComponents(string directory, InstallForm installForm = null)
+    private static void DeleteCreamApiComponents(string directory)
     {
         directory.GetCreamApiComponents(out _, out _, out _, out _, out string oldConfig);
         if (oldConfig.FileExists())
         {
             oldConfig.DeleteFile();
-            installForm?.UpdateUser($"Deleted old CreamAPI configuration: {Path.GetFileName(oldConfig)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[SmokeAPI] Deleted old CreamAPI configuration: {Path.GetFileName(oldConfig)} | Directory: {directory}", LogDestination.Unlocker);
         }
     }
 
@@ -298,7 +282,7 @@ internal static class SmokeAPI
         => await Task.Run(async () =>
         {
             ProgramData.Log.Info($"[SmokeAPI] Uninstalling from directory: {directory}", LogDestination.Unlocker);
-            DeleteCreamApiComponents(directory, installForm);
+            DeleteCreamApiComponents(directory);
 
             directory.GetSmokeApiComponents(out string api32, out string api32_o, out string api64, out string api64_o,
                 out string old_config, out string config, out string old_log, out string log, out string cache);
@@ -307,13 +291,10 @@ internal static class SmokeAPI
                 if (api32.FileExists())
                 {
                     api32.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted SmokeAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[SmokeAPI] Deleted SmokeAPI: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api32_o.MoveFile(api32!);
-                installForm?.UpdateUser(
-                    $"Restored Steamworks: {Path.GetFileName(api32_o)} -> {Path.GetFileName(api32)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[SmokeAPI] Restored original steam_api.dll from backup", LogDestination.Unlocker);
             }
 
@@ -322,13 +303,10 @@ internal static class SmokeAPI
                 if (api64.FileExists())
                 {
                     api64.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted SmokeAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[SmokeAPI] Deleted SmokeAPI: {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api64_o.MoveFile(api64!);
-                installForm?.UpdateUser(
-                    $"Restored Steamworks: {Path.GetFileName(api64_o)} -> {Path.GetFileName(api64)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[SmokeAPI] Restored original steam_api64.dll from backup", LogDestination.Unlocker);
             }
 
@@ -341,35 +319,31 @@ internal static class SmokeAPI
             if (old_config.FileExists())
             {
                 old_config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(old_config)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted old config: {old_config}", LogDestination.Unlocker);
             }
 
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted config: {config}", LogDestination.Unlocker);
             }
 
             if (cache.FileExists())
             {
                 cache.DeleteFile();
-                installForm?.UpdateUser($"Deleted cache: {Path.GetFileName(cache)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted cache: {cache}", LogDestination.Unlocker);
             }
 
             if (old_log.FileExists())
             {
                 old_log.DeleteFile();
-                installForm?.UpdateUser($"Deleted log: {Path.GetFileName(old_log)}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[SmokeAPI] Deleted log: {Path.GetFileName(old_log)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (log.FileExists())
             {
                 log.DeleteFile();
-                installForm?.UpdateUser($"Deleted log: {Path.GetFileName(log)}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[SmokeAPI] Deleted log: {Path.GetFileName(log)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             await CreamAPI.Uninstall(directory, installForm, false);
@@ -381,38 +355,32 @@ internal static class SmokeAPI
         => await Task.Run(() =>
         {
             ProgramData.Log.Info($"[SmokeAPI] Installing to directory: {directory} | Game: {selection.Name} ({selection.Id}) | GenerateConfig: {generateConfig}", LogDestination.Unlocker);
-            DeleteCreamApiComponents(directory, installForm);
+            DeleteCreamApiComponents(directory);
 
             directory.GetSmokeApiComponents(out string api32, out string api32_o, out string api64, out string api64_o,
                 out _, out _, out _, out _, out _);
             if (api32.FileExists() && !api32_o.FileExists())
             {
                 api32.MoveFile(api32_o!, true);
-                installForm?.UpdateUser($"Renamed Steamworks: {Path.GetFileName(api32)} -> {Path.GetFileName(api32_o)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Backed up steam_api.dll -> steam_api_o.dll", LogDestination.Unlocker);
             }
 
             if (api32_o.FileExists())
             {
                 "SmokeAPI.steam_api.dll".WriteManifestResource(api32);
-                installForm?.UpdateUser($"Wrote SmokeAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
-                ProgramData.Log.Info($"[SmokeAPI] Wrote 32-bit SmokeAPI DLL", LogDestination.Unlocker);
+                ProgramData.Log.Info($"[SmokeAPI] Wrote 32-bit SmokeAPI DLL | Path: {api32}", LogDestination.Unlocker);
             }
 
             if (api64.FileExists() && !api64_o.FileExists())
             {
                 api64.MoveFile(api64_o!, true);
-                installForm?.UpdateUser($"Renamed Steamworks: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Backed up steam_api64.dll -> steam_api64_o.dll", LogDestination.Unlocker);
             }
 
             if (api64_o.FileExists())
             {
                 "SmokeAPI.steam_api64.dll".WriteManifestResource(api64);
-                installForm?.UpdateUser($"Wrote SmokeAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
-                ProgramData.Log.Info($"[SmokeAPI] Wrote 64-bit SmokeAPI DLL", LogDestination.Unlocker);
+                ProgramData.Log.Info($"[SmokeAPI] Wrote 64-bit SmokeAPI DLL | Path: {api64}", LogDestination.Unlocker);
             }
 
             if (generateConfig)
@@ -434,7 +402,6 @@ internal static class SmokeAPI
                                                 proxy.IsResourceFile(ResourceIdentifier.Steamworks64))))
             {
                 proxy.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted SmokeAPI: {Path.GetFileName(proxy)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted proxy DLL: {proxy}", LogDestination.Unlocker);
             }
 
@@ -448,7 +415,6 @@ internal static class SmokeAPI
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted config: {config}", LogDestination.Unlocker);
             }
             ProgramData.Log.Info($"[SmokeAPI] Proxy uninstall completed for directory: {directory}", LogDestination.Unlocker);
@@ -471,7 +437,6 @@ internal static class SmokeAPI
                                                         p.IsResourceFile(ResourceIdentifier.Steamworks64))))
             {
                 _path.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted SmokeAPI: {Path.GetFileName(_path)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Deleted old proxy DLL: {_path}", LogDestination.Unlocker);
             }
 
@@ -492,17 +457,11 @@ internal static class SmokeAPI
             });
             if (path.MatchesManifestResource(proxyResource))
             {
-                installForm?.UpdateUser(
-                    $"Kept {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} SmokeAPI: {Path.GetFileName(path)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Proxy DLL already current: {path}", LogDestination.Unlocker);
             }
             else
             {
                 proxyResource.WriteManifestResource(path);
-                installForm?.UpdateUser(
-                    $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} SmokeAPI: {Path.GetFileName(path)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[SmokeAPI] Wrote proxy DLL: {path}", LogDestination.Unlocker);
             }
 

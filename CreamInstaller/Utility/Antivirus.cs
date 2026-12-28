@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -33,15 +32,23 @@ internal static class Antivirus
     private static readonly ConcurrentDictionary<string, Action> Redeploys = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Receives protection-related status lines for the install window. Set only while an install or
-    /// uninstall is running; the debug log receives the same events regardless.
+    /// Reports a protection-related status line. The message is written to the application log, so
+    /// the install window and the debug window show the same line.
     /// </summary>
-    internal static Action<string, Color> StatusReporter { get; set; }
-
-    /// <summary>Shows a protection-related status line in the install window and the debug log.</summary>
-    internal static void Report(string message, Color color)
+    internal static void Report(string message, LogLevel level)
     {
-        StatusReporter?.Invoke(message, color);
+        switch (level)
+        {
+            case LogLevel.Error:
+                ProgramData.Log.Error($"[Antivirus] {message}");
+                break;
+            case LogLevel.Warning:
+                ProgramData.Log.Warn($"[Antivirus] {message}");
+                break;
+            default:
+                ProgramData.Log.Info($"[Antivirus] {message}", LogDestination.Unlocker);
+                break;
+        }
     }
 
     /// <summary>Registers the action that writes the given unlocker file again.</summary>
@@ -63,13 +70,11 @@ internal static class Antivirus
         {
             redeploy();
             ProgramData.Log.Info($"[Antivirus] Wrote the unlocker file again | Path: {path}", LogDestination.Unlocker);
-            Report($"Wrote {Path.GetFileName(path)} again", LogTextBox.Action);
             return true;
         }
         catch (Exception e)
         {
             ProgramData.Log.Error($"[Antivirus] Failed to write the unlocker file again | Path: {path}", e);
-            Report($"Failed to write the unlocker file again: {path} ({e.Message})", LogTextBox.Error);
             return false;
         }
     }
@@ -325,7 +330,6 @@ internal static class Antivirus
             {
                 error = "Windows did not confirm the exclusion in time.";
                 ProgramData.Log.Warn($"[Antivirus] Timed out waiting for the exclusion result | Path: {path}");
-                Report($"Exclusion not confirmed in time: {path}", LogTextBox.Failure);
                 return false;
             }
 
@@ -334,7 +338,6 @@ internal static class Antivirus
                 // The exclusion is already in place, so nothing had to be changed.
                 ProgramData.Log.Info($"[Antivirus] Microsoft Defender exclusion already in place | Path: {path}",
                     LogDestination.Unlocker);
-                Report($"Exclusion already in place: {path}", LogTextBox.Warning);
                 return true;
             }
 
@@ -342,26 +345,23 @@ internal static class Antivirus
             {
                 error = result.Length > 4 ? result[5..].Trim() : result;
                 ProgramData.Log.Warn($"[Antivirus] The exclusion was not added | Path: {path} | Reason: {error}");
-                Report($"Microsoft Defender exclusion failed for {path}: {error}", LogTextBox.Failure);
                 return false;
             }
 
             // Defender applies exclusions asynchronously, so the blocked file is not checked here. The caller
             // checks for a missing or unreadable file and redeploys it.
-            ProgramData.Log.Info($"[Antivirus] Added a Microsoft Defender exclusion | Path: {path}",
-                LogDestination.Unlocker);
             string label = string.Equals(path, blockedFile, StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(blockedFile.ResolveFinalPath(), path, StringComparison.OrdinalIgnoreCase)
                 ? "file"
                 : "folder";
-            Report($"Exclusion added for {label}: {path}", LogTextBox.Success);
+            ProgramData.Log.Info($"[Antivirus] Added a Microsoft Defender exclusion for the {label} | Path: {path}",
+                LogDestination.Unlocker);
             return true;
         }
         catch (Exception e)
         {
             error = e.Message;
             ProgramData.Log.Warn($"[Antivirus] Failed to add a Microsoft Defender exclusion | Path: {path} | {e.Message}");
-            Report($"Microsoft Defender exclusion failed for {path}: {e.Message}", LogTextBox.Failure);
             return false;
         }
         finally

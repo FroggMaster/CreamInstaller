@@ -9,6 +9,7 @@ using CreamInstaller.Resources;
 using CreamInstaller.Utility;
 using static CreamInstaller.Platforms.Paradox.ParadoxLauncher;
 using static CreamInstaller.Resources.Resources;
+using LogEventArgs = CreamInstaller.Utility.ProgramData.LogEventArgs;
 namespace CreamInstaller.Forms;
 
 internal sealed partial class InstallForm : CustomForm
@@ -26,6 +27,39 @@ internal sealed partial class InstallForm : CustomForm
         Text = Program.ApplicationName;
         logTextBox.BackColor = LogTextBox.Background;
         uninstalling = uninstall;
+        // The log pane shows the application's log stream, so it reads exactly like the debug window.
+        ProgramData.OnLog += OnLogMessage;
+        FormClosed += (_, _) => ProgramData.OnLog -= OnLogMessage;
+        Disposed += (_, _) => ProgramData.OnLog -= OnLogMessage;
+    }
+
+    /// <summary>
+    /// Adds a log message to the log pane. The message is shown exactly as the debug window shows it.
+    /// </summary>
+    private void OnLogMessage(LogEventArgs args)
+    {
+        if (IsDisposed || logTextBox.IsDisposed || !logTextBox.IsHandleCreated)
+            return;
+        Color color = LogTextBox.ColorFor(args);
+        try
+        {
+            Invoke(() =>
+            {
+                if (logTextBox.IsDisposed)
+                    return;
+                if (logTextBox.TextLength > 0)
+                    logTextBox.AppendText(Environment.NewLine, color, true);
+                logTextBox.AppendText(args.Message, color, true);
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // The window was closed while the message was on its way to it.
+        }
+        catch (InvalidOperationException)
+        {
+            // The window has no handle anymore, so there is nowhere to show the message.
+        }
     }
 
     private void UpdateProgress(int progress)
@@ -40,18 +74,14 @@ internal sealed partial class InstallForm : CustomForm
             });
     }
 
-    internal void UpdateUser(string text, Color color, bool info = true, bool log = true)
+    /// <summary>
+    /// Updates the status line at the top of the window. The log pane is not written here; it is fed
+    /// by the application's log stream instead, so both show the same steps.
+    /// </summary>
+    internal void UpdateUser(string text)
     {
-        if (info)
+        if (!userInfoLabel.Disposing && !userInfoLabel.IsDisposed)
             _ = Invoke(() => userInfoLabel.Text = text);
-        if (log && !logTextBox.Disposing && !logTextBox.IsDisposed)
-            Invoke(() =>
-            {
-                if (logTextBox.Text.Length > 0)
-                    logTextBox.AppendText(Environment.NewLine, color);
-                logTextBox.AppendText(text, color);
-                logTextBox.Invalidate();
-            });
     }
 
     private async Task OperateFor(Selection selection)
@@ -59,7 +89,8 @@ internal sealed partial class InstallForm : CustomForm
         UpdateProgress(0);
         if (selection.Id == "PL")
         {
-            UpdateUser("Repairing Paradox Launcher . . . ", LogTextBox.Operation);
+            UpdateUser("Repairing Paradox Launcher . . . ");
+            ProgramData.Log.Info("[InstallForm] Repairing the Paradox Launcher", LogDestination.Unlocker);
             _ = await Repair(this, selection);
         }
 
@@ -101,11 +132,6 @@ internal sealed partial class InstallForm : CustomForm
                     // Only one proxy DLL per file name fits in a directory, so a mixed directory is proxied
                     // for the main game executable and the other architecture is left unproxied.
                     string targetBits = binaryType is BinaryType.BIT32 ? "32-bit" : "64-bit";
-                    UpdateUser(
-                        $"The {targetBits} proxy {proxyOption.FileName} will be deployed for the main executable in " +
-                        $"\"{directory}\"; executables with the " +
-                        $"{(binaryType is BinaryType.BIT32 ? "64-bit" : "32-bit")} architecture in that folder are not proxied.",
-                        LogTextBox.Warning, info: false);
                     ProgramData.Log.Warn(
                         $"[Install] Mixed executable architectures in \"{directory}\"; deploying the {targetBits} " +
                         $"proxy '{proxyOption.FileName}' | Game: {selection.Name} ({selection.Id})");
@@ -123,14 +149,10 @@ internal sealed partial class InstallForm : CustomForm
 
         UpdateUser(
             $"{(uninstalling ? "Uninstalling" : "Installing")}" + $" {(uninstalling ? "from" : "for")} " +
-            selection.Name + $" with root directory \"{selection.RootDirectory}\" . . . ", LogTextBox.Operation);
+            selection.Name + $" with root directory \"{selection.RootDirectory}\" . . . ");
         IReadOnlyList<(string directory, BinaryType binaryType)> proxyTargets = selection.GetProxyDirectories();
         if (!uninstalling && (useCreamApiProxy || useSmokeApiProxy || useKoaloader) && proxyTargets.Count > 1)
         {
-            UpdateUser(
-                $"Unable to identify a single game executable directory to host the proxy for {selection.Name}; " +
-                $"deploying the proxy to all {proxyTargets.Count} directories containing game executables.",
-                LogTextBox.Warning, info: false);
             ProgramData.Log.Warn(
                 $"[Install] Multiple proxy target directories for {selection.Name} ({selection.Id}); " +
                 $"deploying to {proxyTargets.Count} directories: " +
@@ -158,7 +180,7 @@ internal sealed partial class InstallForm : CustomForm
                 {
                     UpdateUser(
                         "Uninstalling Koaloader from " + selection.Name +
-                        $" in incorrect directory \"{directory}\" . . . ", LogTextBox.Operation);
+                        $" in incorrect directory \"{directory}\" . . . ");
                     await Koaloader.Uninstall(directory, this);
                 }
 
@@ -171,7 +193,7 @@ internal sealed partial class InstallForm : CustomForm
                     {
                         UpdateUser(
                             "Uninstalling CreamAPI in proxy mode from " + selection.Name +
-                            $" in incorrect directory \"{directory}\" . . . ", LogTextBox.Operation);
+                            $" in incorrect directory \"{directory}\" . . . ");
                         await CreamAPI.ProxyUninstall(directory, this);
                     }
                 }
@@ -185,7 +207,7 @@ internal sealed partial class InstallForm : CustomForm
                     {
                         UpdateUser(
                             "Uninstalling SmokeAPI in proxy mode from " + selection.Name +
-                            $" in incorrect directory \"{directory}\" . . . ", LogTextBox.Operation);
+                            $" in incorrect directory \"{directory}\" . . . ");
                         await SmokeAPI.ProxyUninstall(directory, this);
                     }
                 }
@@ -206,8 +228,7 @@ internal sealed partial class InstallForm : CustomForm
                         old_config.FileExists() || config.FileExists())
                     {
                         UpdateUser(
-                            "Uninstalling Koaloader from " + selection.Name + $" in directory \"{directory}\" . . . ",
-                            LogTextBox.Operation);
+                            "Uninstalling Koaloader from " + selection.Name + $" in directory \"{directory}\" . . . ");
                         await Koaloader.Uninstall(directory, this);
                     }
                 }
@@ -224,7 +245,7 @@ internal sealed partial class InstallForm : CustomForm
                         {
                             UpdateUser(
                                 "Uninstalling CreamAPI in proxy mode from " + selection.Name +
-                                $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                                $" in directory \"{directory}\" . . . ");
                             await CreamAPI.ProxyUninstall(directory, this);
                         }
                     }
@@ -242,7 +263,7 @@ internal sealed partial class InstallForm : CustomForm
                         {
                             UpdateUser(
                                 "Uninstalling SmokeAPI in proxy mode from " + selection.Name +
-                                $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                                $" in directory \"{directory}\" . . . ");
                             await SmokeAPI.ProxyUninstall(directory, this);
                         }
                     }
@@ -272,7 +293,7 @@ internal sealed partial class InstallForm : CustomForm
                         UpdateUser(
                             $"{(uninstallingForProxy ? "Uninstalling" : "Installing")} SmokeAPI" +
                             $" {(uninstallingForProxy ? "from" : "for")} " + selection.Name
-                            + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                            + $" in directory \"{directory}\" . . . ");
                         if (uninstallingForProxy)
                             await SmokeAPI.Uninstall(directory, this);
                         else
@@ -290,7 +311,7 @@ internal sealed partial class InstallForm : CustomForm
                         UpdateUser(
                             $"{(uninstallingForProxy ? "Uninstalling" : "Installing")} CreamAPI" +
                             $" {(uninstallingForProxy ? "from" : "for")} " + selection.Name
-                            + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                            + $" in directory \"{directory}\" . . . ");
                         if (uninstallingForProxy)
                             await CreamAPI.Uninstall(directory, this);
                         else
@@ -310,7 +331,7 @@ internal sealed partial class InstallForm : CustomForm
                     UpdateUser(
                         $"{(uninstallingForProxy ? "Uninstalling" : "Installing")} ScreamAPI" +
                         $" {(uninstallingForProxy ? "from" : "for")} " + selection.Name
-                        + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                        + $" in directory \"{directory}\" . . . ");
                     if (uninstallingForProxy)
                         await ScreamAPI.Uninstall(directory, this);
                     else
@@ -329,7 +350,7 @@ internal sealed partial class InstallForm : CustomForm
                     UpdateUser(
                         $"{(uninstallingForProxy ? "Uninstalling" : "Installing")} Uplay R1 Unlocker" +
                         $" {(uninstallingForProxy ? "from" : "for")} " + selection.Name
-                        + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                        + $" in directory \"{directory}\" . . . ");
                     if (uninstallingForProxy)
                         await UplayR1.Uninstall(directory, this);
                     else
@@ -345,7 +366,7 @@ internal sealed partial class InstallForm : CustomForm
                     UpdateUser(
                         $"{(uninstallingForProxy ? "Uninstalling" : "Installing")} Uplay R2 Unlocker" +
                         $" {(uninstallingForProxy ? "from" : "for")} " + selection.Name
-                        + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);
+                        + $" in directory \"{directory}\" . . . ");
                     if (uninstallingForProxy)
                         await UplayR2.Uninstall(directory, this);
                     else
@@ -366,23 +387,20 @@ internal sealed partial class InstallForm : CustomForm
                 {
                     UpdateUser(
                         "Installing CreamAPI in proxy mode for " + selection.Name +
-                        $" in directory \"{directory}\" . . . ",
-                        LogTextBox.Operation);
+                        $" in directory \"{directory}\" . . . ");
                     await CreamAPI.ProxyInstall(directory, binaryType, selection, this);
                 }
                 else if (useSmokeApiProxy && Program.UseSmokeAPI)
                 {
                     UpdateUser(
                         "Installing SmokeAPI in proxy mode for " + selection.Name +
-                        $" in directory \"{directory}\" . . . ",
-                        LogTextBox.Operation);
+                        $" in directory \"{directory}\" . . . ");
                     await SmokeAPI.ProxyInstall(directory, binaryType, selection, this);
                 }
                 else if (useKoaloader)
                 {
                     UpdateUser(
-                        "Installing Koaloader for " + selection.Name + $" in directory \"{directory}\" . . . ",
-                        LogTextBox.Operation);
+                        "Installing Koaloader for " + selection.Name + $" in directory \"{directory}\" . . . ");
                     await Koaloader.Install(directory, binaryType, selection, this);
                 }
             }
@@ -405,13 +423,13 @@ internal sealed partial class InstallForm : CustomForm
                 await OperateFor(selection);
                 if (Program.Canceled)
                     throw new CustomMessageException("The operation was canceled.");
-                UpdateUser($"Operation succeeded for {selection.Name}.", LogTextBox.Success);
+                UpdateUser($"Operation succeeded for {selection.Name}.");
                 ProgramData.Log.Info($"[InstallForm] Operation succeeded | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
                 _ = activeSelections.Remove(selection);
             }
             catch (Exception exception)
             {
-                UpdateUser($"Operation failed for {selection.Name}: " + exception, LogTextBox.Error);
+                UpdateUser($"Operation failed for {selection.Name}: " + exception);
                 ProgramData.Log.Info($"[InstallForm] Operation failed: {exception.Message} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
             }
 
@@ -439,11 +457,10 @@ internal sealed partial class InstallForm : CustomForm
                     ProgramData.Log.Info($"[InstallForm] Saved to installed.json: {unlocker} with {dlcCount} DLCs | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
                     if (selection.UseProxy && selection.DetectInstalledProxy() is null)
                     {
-                        ProgramData.Log.Warn($"[InstallForm] Proxy DLL is missing after install | Game: {selection.Name} ({selection.Id}) | Directory: {selection.PrimaryExecutablePath}");
-                        UpdateUser(
-                            $"Warning: the proxy DLL for {selection.Name} is missing after install. Your anti-virus " +
-                            "software may have removed it; add an exclusion for the game folder and install again.",
-                            LogTextBox.Error, false);
+                        ProgramData.Log.Warn($"[InstallForm] The proxy DLL for {selection.Name} is missing after " +
+                            $"install; your protection software may have removed it. Add an exclusion for the game " +
+                            $"folder and install again. | Game: {selection.Name} ({selection.Id}) | " +
+                            $"Directory: {selection.PrimaryExecutablePath}");
                     }
                 }
                 else
@@ -473,27 +490,21 @@ internal sealed partial class InstallForm : CustomForm
         cancelButton.Enabled = true;
         reselectButton.Enabled = false;
         userProgressBar.Value = userProgressBar.Minimum;
-        Antivirus.StatusReporter = (text, color) => UpdateUser(text, color, info: false);
         try
         {
             await Operate();
             UpdateUser(
                 $"DLC unlocker(s) successfully {(uninstalling ? "uninstalled" : "installed and generated")} for " +
-                selectionCount + " program(s).",
-                LogTextBox.Success);
+                selectionCount + " program(s).");
             ProgramData.Log.Info($"[InstallForm] Successfully {(uninstalling ? "uninstalled" : "installed and generated")} for {selectionCount} program(s)", LogDestination.Unlocker);
         }
         catch (Exception exception)
         {
             UpdateUser(
                 $"DLC unlocker {(uninstalling ? "uninstallation" : "installation and/or generation")} failed: " +
-                exception, LogTextBox.Error);
+                exception);
             ProgramData.Log.Info($"[InstallForm] Operation failed: {exception.Message}", LogDestination.Unlocker);
             retryButton.Enabled = true;
-        }
-        finally
-        {
-            Antivirus.StatusReporter = null;
         }
 
         userProgressBar.Value = userProgressBar.Maximum;

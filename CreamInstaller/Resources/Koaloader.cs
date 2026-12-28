@@ -189,23 +189,19 @@ internal static class Koaloader
             if (!config.FileExists())
             {
                 old_config.MoveFile(config!);
-                installForm?.UpdateUser(
-                    $"Converted old configuration: {Path.GetFileName(old_config)} -> {Path.GetFileName(config)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[Koaloader] Converted old configuration: {Path.GetFileName(old_config)} -> {Path.GetFileName(config)} | Directory: {directory}", LogDestination.Unlocker);
             }
             else
             {
                 old_config.DeleteFile();
-                installForm?.UpdateUser($"Deleted old configuration: {Path.GetFileName(old_config)}", LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[Koaloader] Deleted old configuration: {Path.GetFileName(old_config)} | Directory: {directory}", LogDestination.Unlocker);
             }
         }
 
         if (config.FileExists())
         {
             config.DeleteFile();
-            installForm?.UpdateUser($"Deleted unnecessary configuration: {Path.GetFileName(config)}", LogTextBox.Action,
-                false);
+            ProgramData.Log.Info($"[Koaloader] Deleted unnecessary configuration: {Path.GetFileName(config)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         if (payloads.Count == 0)
@@ -213,12 +209,11 @@ internal static class Koaloader
 
         config.CreateFile(true, installForm)?.Close();
         using StreamWriter writer = new(config, false, Encoding.UTF8);
-        WriteConfig(writer, directory, payloads, installForm);
+        WriteConfig(writer, directory, payloads);
         writer.Flush();
     }
 
-    private static void WriteConfig(StreamWriter writer, string directory, IReadOnlyList<string> payloads,
-        InstallForm installForm = null)
+    private static void WriteConfig(StreamWriter writer, string directory, IReadOnlyList<string> payloads)
     {
         // Koaloader v3.0.4 treats auto_load and modules as mutually exclusive: when auto_load is enabled the
         // modules list is ignored entirely. Use auto_load only when every payload is discoverable by name.
@@ -250,8 +245,7 @@ internal static class Koaloader
                 writer.WriteLine($"      \"path\": {JsonConvert.ToString(path)},");
                 writer.WriteLine("      \"required\": true");
                 writer.WriteLine("    }" + (i == payloads.Count - 1 ? "" : ","));
-                installForm?.UpdateUser($"Added module to Koaloader.config.json with path {path}", LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[Koaloader] Added module to Koaloader.config.json with path {path}", LogDestination.Unlocker);
             }
 
             writer.WriteLine("  ]");
@@ -282,7 +276,6 @@ internal static class Koaloader
                          => proxyPath.FileExists() && proxyPath.IsResourceFile(ResourceIdentifier.Koaloader)))
             {
                 proxyPath.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted Koaloader: {Path.GetFileName(proxyPath)}", LogTextBox.Action, false);
                 proxyCount++;
             }
 
@@ -292,7 +285,6 @@ internal static class Koaloader
                          .Where(pair => pair.path.FileExists() && pair.path.IsResourceFile()))
             {
                 path.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted {unlocker}: {Path.GetFileName(path)}", LogTextBox.Action, false);
                 autoLoadCount++;
             }
 
@@ -301,7 +293,6 @@ internal static class Koaloader
                          .Where(payloadPath => payloadPath.FileExists() && payloadPath.IsResourceFile()))
             {
                 payloadPath.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted payload: {Path.GetFileName(payloadPath)}", LogTextBox.Action, false);
                 payloadCount++;
             }
 
@@ -313,22 +304,18 @@ internal static class Koaloader
             if (deleteConfig && old_config.FileExists())
             {
                 old_config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(old_config)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[Koaloader] Deleted old config: {old_config}", LogDestination.Unlocker);
             }
 
             if (deleteConfig && config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Deleted config: {config}", LogDestination.Unlocker);
             }
 
             if (log.FileExists())
             {
                 log.DeleteFile();
-                installForm?.UpdateUser($"Deleted log: {Path.GetFileName(log)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Deleted log: {log}", LogDestination.Unlocker);
             }
 
@@ -361,7 +348,6 @@ internal static class Koaloader
                          p != proxyPath && p.FileExists() && p.IsResourceFile(ResourceIdentifier.Koaloader)))
             {
                 stalePath.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted Koaloader: {Path.GetFileName(stalePath)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Deleted old proxy: {stalePath}", LogDestination.Unlocker);
             }
 
@@ -377,21 +363,15 @@ internal static class Koaloader
             Antivirus.RegisterRedeploy(proxyPath, () => proxyPath.WriteProxyIfNeeded(proxy, binaryType));
             if (proxyPath.MatchesManifestResource(proxyResource))
             {
-                installForm?.UpdateUser(
-                    $"Kept {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} Koaloader: {Path.GetFileName(proxyPath)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Proxy DLL already current: {proxyPath}", LogDestination.Unlocker);
             }
             else
             {
                 proxyPath.WriteProxy(proxy, binaryType);
-                installForm?.UpdateUser(
-                    $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} Koaloader: {Path.GetFileName(proxyPath)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Wrote proxy DLL: {proxyPath}", LogDestination.Unlocker);
             }
 
-            List<string> payloads = WritePayloads(directory, binaryType, selection, installForm);
+            List<string> payloads = WritePayloads(directory, binaryType, selection);
             WriteUnlockerConfigs(directory, selection, installForm);
 
             if (generateConfig)
@@ -403,8 +383,7 @@ internal static class Koaloader
             ProgramData.Log.Info($"[Koaloader] Install completed for directory: {directory} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         });
 
-    private static List<string> WritePayloads(string directory, BinaryType binaryType, Selection selection,
-        InstallForm installForm)
+    private static List<string> WritePayloads(string directory, BinaryType binaryType, Selection selection)
     {
         bool bit64 = binaryType == BinaryType.BIT64;
         bool steamPayload = selection.Platform is Platform.Steam ||
@@ -444,8 +423,7 @@ internal static class Koaloader
                                            !keep.Contains(payloadPath)))
         {
             stalePayload.DeleteFile(true);
-            installForm?.UpdateUser($"Deleted stale payload: {Path.GetFileName(stalePayload)}", LogTextBox.Action,
-                false);
+            ProgramData.Log.Info($"[Koaloader] Deleted stale payload: {Path.GetFileName(stalePayload)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         List<string> written = [];
@@ -458,7 +436,6 @@ internal static class Koaloader
                 // replaced instead of blocking the install.
                 ProgramData.Log.Warn(
                     $"[Koaloader] Replacing an existing file with the unlocker payload | File: {path}");
-                installForm?.UpdateUser($"Replaced {fileName} with the unlocker payload", LogTextBox.Action, false);
             }
             // The payload is written again if protection software removes it after an exclusion.
             Antivirus.RegisterRedeploy(path, () =>
@@ -468,13 +445,11 @@ internal static class Koaloader
             });
             if (path.MatchesManifestResource(resource))
             {
-                installForm?.UpdateUser($"Kept {fileName}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Payload already current: {path}", LogDestination.Unlocker);
             }
             else
             {
                 resource.WriteManifestResource(path);
-                installForm?.UpdateUser($"Wrote {fileName}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[Koaloader] Wrote payload: {path}", LogDestination.Unlocker);
             }
 

@@ -83,12 +83,12 @@ internal static class CreamAPI
 
         ProgramData.Log.Info($"[CreamAPI] Generating configuration with {dlc.Count} DLCs | Config: {config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         config.DeleteFile();
-        installForm?.UpdateUser($"Deleted unnecessary configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
+        ProgramData.Log.Info($"[CreamAPI] Deleted unnecessary configuration: {Path.GetFileName(config)} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
         config.CreateFile(true, installForm)?.Close();
         StreamWriter writer = new(config, true, Encoding.Default);
         WriteConfig(writer, selection.Name, !int.TryParse(selection.Id, out _) ? "0" : selection.Id,
             new(dlc.ToDictionary(_dlc => _dlc.Id, _dlc => _dlc.Name), PlatformIdComparer.String),
-            selection.UseExtraProtection, originalApiIntact, installForm);
+            selection.UseExtraProtection, originalApiIntact);
         writer.Flush();
         writer.Close();
         ProgramData.Log.Info($"[CreamAPI] Configuration generated successfully: {config} | Game: {selection.Name} ({selection.Id})", LogDestination.Unlocker);
@@ -96,14 +96,11 @@ internal static class CreamAPI
     }
 
     private static void WriteConfig(StreamWriter writer, string name, string appId,
-        SortedList<string, string> dlc, bool extraProtection = false, bool originalApiIntact = false,
-        InstallForm installForm = null)
+        SortedList<string, string> dlc, bool extraProtection = false, bool originalApiIntact = false)
     {
         writer.WriteLine($"; {name}");
         writer.WriteLine("[steam]");
         writer.WriteLine($"appid = {appId}");
-        installForm?.UpdateUser($"Added game to cream_api.ini with appid {appId} ({name})",
-            LogTextBox.Action, false);
         writer.WriteLine("unlockall = false");
         // Proxy installs leave the original Steamworks DLL untouched, so point CreamAPI at it directly.
         string originalApiSuffix = originalApiIntact ? string.Empty : "_o";
@@ -119,49 +116,42 @@ internal static class CreamAPI
         foreach ((string dlcId, string dlcName) in dlc)
         {
             writer.WriteLine($"{dlcId} = {dlcName}");
-            installForm?.UpdateUser($"Added DLC to cream_api.ini with appid {dlcId} ({dlcName})",
-                LogTextBox.Action, false);
         }
         ProgramData.Log.Info($"[CreamAPI] Wrote {dlc.Count} DLC entries to cream_api.ini | AppId: {appId} ({name})", LogDestination.Unlocker);
     }
 
-    private static void DeleteSmokeApiComponents(string directory, InstallForm installForm = null)
+    private static void DeleteSmokeApiComponents(string directory)
     {
         directory.GetSmokeApiComponents(out _, out _, out _, out _,
             out string old_config, out string config, out string old_log, out string log, out string cache);
         if (old_config.FileExists())
         {
             old_config.DeleteFile();
-            installForm?.UpdateUser($"Deleted old SmokeAPI configuration: {Path.GetFileName(old_config)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[CreamAPI] Deleted old SmokeAPI configuration: {Path.GetFileName(old_config)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         if (config.FileExists())
         {
             config.DeleteFile();
-            installForm?.UpdateUser($"Deleted old SmokeAPI configuration: {Path.GetFileName(config)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[CreamAPI] Deleted old SmokeAPI configuration: {Path.GetFileName(config)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         if (old_log.FileExists())
         {
             old_log.DeleteFile();
-            installForm?.UpdateUser($"Deleted old SmokeAPI log: {Path.GetFileName(old_log)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[CreamAPI] Deleted old SmokeAPI log: {Path.GetFileName(old_log)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         if (log.FileExists())
         {
             log.DeleteFile();
-            installForm?.UpdateUser($"Deleted old SmokeAPI log: {Path.GetFileName(log)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[CreamAPI] Deleted old SmokeAPI log: {Path.GetFileName(log)} | Directory: {directory}", LogDestination.Unlocker);
         }
 
         if (cache.FileExists())
         {
             cache.DeleteFile();
-            installForm?.UpdateUser($"Deleted old SmokeAPI cache: {Path.GetFileName(cache)}",
-                LogTextBox.Action, false);
+            ProgramData.Log.Info($"[CreamAPI] Deleted old SmokeAPI cache: {Path.GetFileName(cache)} | Directory: {directory}", LogDestination.Unlocker);
         }
     }
 
@@ -169,7 +159,7 @@ internal static class CreamAPI
         => await Task.Run(async () =>
         {
             ProgramData.Log.Info($"[CreamAPI] Uninstalling from directory: {directory}", LogDestination.Unlocker);
-            DeleteSmokeApiComponents(directory, installForm);
+            DeleteSmokeApiComponents(directory);
 
             directory.GetCreamApiComponents(out string api32, out string api32_o, out string api64, out string api64_o,
                 out string config);
@@ -178,13 +168,10 @@ internal static class CreamAPI
                 if (api32.FileExists())
                 {
                     api32.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted CreamAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[CreamAPI] Deleted CreamAPI: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api32_o.MoveFile(api32!);
-                installForm?.UpdateUser(
-                    $"Restored Steamworks: {Path.GetFileName(api32_o)} -> {Path.GetFileName(api32)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[CreamAPI] Restored original steam_api.dll from backup", LogDestination.Unlocker);
             }
 
@@ -193,13 +180,10 @@ internal static class CreamAPI
                 if (api64.FileExists())
                 {
                     api64.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted CreamAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
+                    ProgramData.Log.Info($"[CreamAPI] Deleted CreamAPI: {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api64_o.MoveFile(api64!);
-                installForm?.UpdateUser(
-                    $"Restored Steamworks: {Path.GetFileName(api64_o)} -> {Path.GetFileName(api64)}", LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[CreamAPI] Restored original steam_api64.dll from backup", LogDestination.Unlocker);
             }
 
@@ -212,7 +196,6 @@ internal static class CreamAPI
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Deleted configuration: {config}", LogDestination.Unlocker);
             }
 
@@ -225,35 +208,31 @@ internal static class CreamAPI
         => await Task.Run(() =>
         {
             ProgramData.Log.Info($"[CreamAPI] Installing to directory: {directory} | Game: {selection.Name} ({selection.Id}) | GenerateConfig: {generateConfig}", LogDestination.Unlocker);
-            DeleteSmokeApiComponents(directory, installForm);
+            DeleteSmokeApiComponents(directory);
 
             directory.GetCreamApiComponents(out string api32, out string api32_o, out string api64, out string api64_o,
                 out _);
             if (api32.FileExists() && !api32_o.FileExists())
             {
                 api32.MoveFile(api32_o!, true);
-                installForm?.UpdateUser($"Renamed Steamworks: {Path.GetFileName(api32)} -> {Path.GetFileName(api32_o)}",
-                    LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Backed up steam_api.dll -> steam_api_o.dll", LogDestination.Unlocker);
             }
 
             if (api32_o.FileExists())
             {
                 "CreamAPI.steam_api.dll".WriteManifestResource(api32);
-                installForm?.UpdateUser($"Wrote CreamAPI: {Path.GetFileName(api32)}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[CreamAPI] Wrote CreamAPI: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api64.FileExists() && !api64_o.FileExists())
             {
                 api64.MoveFile(api64_o!, true);
-                installForm?.UpdateUser($"Renamed Steamworks: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[CreamAPI] Renamed Steamworks: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api64_o.FileExists())
             {
                 "CreamAPI.steam_api64.dll".WriteManifestResource(api64);
-                installForm?.UpdateUser($"Wrote CreamAPI: {Path.GetFileName(api64)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Wrote 64-bit CreamAPI DLL to: {api64}", LogDestination.Unlocker);
             }
 
@@ -276,7 +255,6 @@ internal static class CreamAPI
                                                 proxy.IsResourceFile(ResourceIdentifier.Steamworks64))))
             {
                 proxy.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted CreamAPI: {Path.GetFileName(proxy)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Deleted proxy DLL: {proxy}", LogDestination.Unlocker);
             }
 
@@ -289,7 +267,6 @@ internal static class CreamAPI
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Deleted configuration: {config}", LogDestination.Unlocker);
             }
             ProgramData.Log.Info($"[CreamAPI] Proxy uninstall completed for directory: {directory}", LogDestination.Unlocker);
@@ -312,7 +289,6 @@ internal static class CreamAPI
                                                         p.IsResourceFile(ResourceIdentifier.Steamworks64))))
             {
                 _path.DeleteFile(true);
-                installForm?.UpdateUser($"Deleted CreamAPI: {Path.GetFileName(_path)}", LogTextBox.Action, false);
                 ProgramData.Log.Info($"[CreamAPI] Deleted old proxy DLL: {_path}", LogDestination.Unlocker);
             }
 
@@ -333,19 +309,11 @@ internal static class CreamAPI
             });
             if (path.MatchesManifestResource(proxyResource))
             {
-                installForm?.UpdateUser(
-                    $"Kept {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} CreamAPI: {Path.GetFileName(path)}",
-                    LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[CreamAPI] Proxy DLL already current: {path}", LogDestination.Unlocker);
             }
             else
             {
                 proxyResource.WriteManifestResource(path);
-                installForm?.UpdateUser(
-                    $"Wrote {(binaryType == BinaryType.BIT32 ? "32-bit" : "64-bit")} CreamAPI: {Path.GetFileName(path)}",
-                    LogTextBox.Action,
-                    false);
                 ProgramData.Log.Info($"[CreamAPI] Wrote proxy DLL: {path}", LogDestination.Unlocker);
             }
 

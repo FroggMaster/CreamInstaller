@@ -41,19 +41,7 @@ internal sealed partial class DebugForm : CustomForm
             IsOpen = true;
             ProgramData.OnLog += args =>
             {
-                Color color = args.Level switch
-                {
-                    LogLevel.Warning => LogTextBox.Warning,
-                    LogLevel.Error => LogTextBox.Error,
-                    _ => args.Message switch
-                    {
-                        string m when m.Contains("not found", StringComparison.OrdinalIgnoreCase) => LogTextBox.Failure,
-                        string m when m.Contains("Skipping", StringComparison.Ordinal) || m.Contains("skipped", StringComparison.Ordinal) || m.Contains("not accessible", StringComparison.Ordinal) => LogTextBox.Warning,
-                        string m when m.Contains("failed", StringComparison.OrdinalIgnoreCase) || m.Contains("timed out", StringComparison.OrdinalIgnoreCase) || m.Contains("cancelled", StringComparison.OrdinalIgnoreCase) || m.Contains("rate limited", StringComparison.OrdinalIgnoreCase) || m.Contains("unsuccessful", StringComparison.OrdinalIgnoreCase) || m.Contains("exceeded", StringComparison.OrdinalIgnoreCase) => LogTextBox.Failure,
-                        _ => LogTextBox.Action
-                    }
-                };
-                Log(args.Message, color);
+                Log(args.Message, LogTextBox.ColorFor(args));
             };
         }
         if (owner is not null)

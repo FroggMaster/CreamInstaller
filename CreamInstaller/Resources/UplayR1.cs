@@ -34,21 +34,17 @@ internal static class UplayR1
         if (config.FileExists())
         {
             config.DeleteFile();
-            installForm?.UpdateUser($"Deleted unnecessary configuration: {Path.GetFileName(config)}", LogTextBox.Action,
-                false);
+            ProgramData.Log.Info($"[UplayR1] Deleted unnecessary configuration: {Path.GetFileName(config)} | Directory: {directory}", LogDestination.Unlocker);
         }
-        /*if (installForm is not null)
-            installForm.UpdateUser("Generating Uplay R1 Unlocker configuration for " + selection.Name + $" in directory \"{directory}\" . . . ", LogTextBox.Operation);*/
+        /*ProgramData.Log.Info($"[UplayR1] Generating Uplay R1 Unlocker configuration for {selection.Name} in directory \"{directory}\"", LogDestination.Unlocker);*/
         config.CreateFile(true, installForm)?.Close();
         StreamWriter writer = new(config, true, Encoding.UTF8);
-        WriteConfig(writer, new(blacklistDlc.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String),
-            installForm);
+        WriteConfig(writer, new(blacklistDlc.ToDictionary(dlc => dlc.Id, dlc => dlc), PlatformIdComparer.String));
         writer.Flush();
         writer.Close();
     }
 
-    private static void WriteConfig(StreamWriter writer, SortedList<string, SelectionDLC> blacklistDlc,
-        InstallForm installForm = null)
+    private static void WriteConfig(StreamWriter writer, SortedList<string, SelectionDLC> blacklistDlc)
     {
         writer.WriteLine("{");
         writer.WriteLine("  \"logging\": false,");
@@ -62,10 +58,7 @@ internal static class UplayR1
             {
                 SelectionDLC selectionDlc = pair.Value;
                 writer.WriteLine($"    {selectionDlc.Id}{(pair.Equals(lastBlacklistDlc) ? "" : ",")}");
-                installForm?.UpdateUser(
-                    $"Added blacklist DLC to UplayR1Unlocker.jsonc with appid {selectionDlc.Id} ({selectionDlc.Name})",
-                    LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[UplayR1] Added blacklist DLC to UplayR1Unlocker.jsonc with appid {selectionDlc.Id} ({selectionDlc.Name})", LogDestination.Unlocker);
             }
 
             writer.WriteLine("  ]");
@@ -86,13 +79,11 @@ internal static class UplayR1
                 if (api32.FileExists())
                 {
                     api32.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted Uplay R1 Unlocker: {Path.GetFileName(api32)}", LogTextBox.Action,
-                        false);
+                    ProgramData.Log.Info($"[UplayR1] Deleted Uplay R1 Unlocker: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api32_o.MoveFile(api32!);
-                installForm?.UpdateUser($"Restored Uplay R1: {Path.GetFileName(api32_o)} -> {Path.GetFileName(api32)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[UplayR1] Restored Uplay R1: {Path.GetFileName(api32_o)} -> {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api64_o.FileExists())
@@ -100,13 +91,11 @@ internal static class UplayR1
                 if (api64.FileExists())
                 {
                     api64.DeleteFile(true);
-                    installForm?.UpdateUser($"Deleted Uplay R1 Unlocker: {Path.GetFileName(api64)}", LogTextBox.Action,
-                        false);
+                    ProgramData.Log.Info($"[UplayR1] Deleted Uplay R1 Unlocker: {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
                 }
 
                 api64_o.MoveFile(api64!);
-                installForm?.UpdateUser($"Restored Uplay R1: {Path.GetFileName(api64_o)} -> {Path.GetFileName(api64)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[UplayR1] Restored Uplay R1: {Path.GetFileName(api64_o)} -> {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (!deleteOthers)
@@ -114,13 +103,13 @@ internal static class UplayR1
             if (config.FileExists())
             {
                 config.DeleteFile();
-                installForm?.UpdateUser($"Deleted configuration: {Path.GetFileName(config)}", LogTextBox.Action, false);
+                ProgramData.Log.Info($"[UplayR1] Deleted configuration: {Path.GetFileName(config)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (!log.FileExists())
                 return;
             log.DeleteFile();
-            installForm?.UpdateUser($"Deleted log: {Path.GetFileName(log)}", LogTextBox.Action, false);
+            ProgramData.Log.Info($"[UplayR1] Deleted log: {Path.GetFileName(log)} | Directory: {directory}", LogDestination.Unlocker);
         });
 
     internal static async Task Install(string directory, Selection selection, InstallForm installForm = null,
@@ -132,29 +121,25 @@ internal static class UplayR1
             if (api32.FileExists() && !api32_o.FileExists())
             {
                 api32.MoveFile(api32_o!, true);
-                installForm?.UpdateUser($"Renamed Uplay R1: {Path.GetFileName(api32)} -> {Path.GetFileName(api32_o)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[UplayR1] Renamed Uplay R1: {Path.GetFileName(api32)} -> {Path.GetFileName(api32_o)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api32_o.FileExists())
             {
                 "UplayR1.uplay_r1_loader.dll".WriteManifestResource(api32);
-                installForm?.UpdateUser($"Wrote Uplay R1 Unlocker: {Path.GetFileName(api32)}", LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[UplayR1] Wrote Uplay R1 Unlocker: {Path.GetFileName(api32)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api64.FileExists() && !api64_o.FileExists())
             {
                 api64.MoveFile(api64_o!, true);
-                installForm?.UpdateUser($"Renamed Uplay R1: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)}",
-                    LogTextBox.Action, false);
+                ProgramData.Log.Info($"[UplayR1] Renamed Uplay R1: {Path.GetFileName(api64)} -> {Path.GetFileName(api64_o)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (api64_o.FileExists())
             {
                 "UplayR1.uplay_r1_loader64.dll".WriteManifestResource(api64);
-                installForm?.UpdateUser($"Wrote Uplay R1 Unlocker: {Path.GetFileName(api64)}", LogTextBox.Action,
-                    false);
+                ProgramData.Log.Info($"[UplayR1] Wrote Uplay R1 Unlocker: {Path.GetFileName(api64)} | Directory: {directory}", LogDestination.Unlocker);
             }
 
             if (generateConfig)
