@@ -17,6 +17,7 @@ internal static class EpicLibrary
 
     /// <summary>
     /// The folder the old Epic Games Launcher keeps the manifest of every installed game in.
+    /// The new launcher has no such folder, so this can be empty on a machine that only has the new one.
     /// </summary>
     internal static string EpicManifestsPath
     {
@@ -26,6 +27,9 @@ internal static class EpicLibrary
             return epicManifestsPath.ResolvePath();
         }
     }
+
+    /// <summary>Whether any Epic Games Launcher is installed on this machine.</summary>
+    internal static bool IsInstalled => EpicManifestsPath.DirectoryExists() || EpicNewLauncher.IsInstalled;
 
     /// <summary>
     /// The folder the old launcher keeps its manifests in. The old launcher published it in the registry,
