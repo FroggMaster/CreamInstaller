@@ -297,11 +297,15 @@ internal static event Action<LogEventArgs> OnLog;
 
         DateTime? lastCheck = GetCooldown(identifier);
         DateTime effective = lastCheck ?? now;
-        bool cooldownOver = (now - effective).TotalSeconds > cooldown;
+        // A missing (or unparsable) record means no query is known, so the cooldown
+        // cannot be considered active and the caller must refresh.
+        bool cooldownOver = lastCheck is null || (now - effective).TotalSeconds > cooldown;
 
-        CooldownCache[identifier] = now;
+        // Only record a timestamp when a refresh is actually performed, otherwise the
+        // cooldown is extended without the underlying data ever being refreshed.
+        CooldownCache[identifier] = cooldownOver ? now : effective;
 
-        if (cooldownOver || now == effective)
+        if (cooldownOver)
             SetCooldown(identifier, now);
 
         return cooldownOver;
@@ -316,7 +320,8 @@ internal static event Action<LogEventArgs> OnLog;
             return null;
         try
         {
-            if (DateTime.TryParse(cooldownFile.ReadFile(), out DateTime cooldown))
+            if (DateTime.TryParse(cooldownFile.ReadFile(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime cooldown))
                 return cooldown;
         }
         catch
