@@ -163,24 +163,12 @@
         <PackageReference Include="System.ServiceModel.Primitives" Version="8.0.0" />
     </ItemGroup>
     <ItemGroup>
-        <Compile Update="Forms\DebugForm.cs">
-            <SubType>Form</SubType>
-        </Compile>
-        <Compile Update="Forms\DialogForm.cs">
-            <SubType>Form</SubType>
-        </Compile>
-        <Compile Update="Forms\InstallForm.cs">
-            <SubType>Form</SubType>
-        </Compile>
-        <Compile Update="Forms\ScanDialog.cs">
-            <SubType>Form</SubType>
-        </Compile>
-        <Compile Update="Forms\MainForm.cs">
-            <SubType>Form</SubType>
-        </Compile>
-        <Compile Update="Forms\UpdateForm.cs">
-            <SubType>Form</SubType>
-        </Compile>
+        <Compile Update="Forms\DebugForm.cs" />
+        <Compile Update="Forms\DialogForm.cs" />
+        <Compile Update="Forms\InstallForm.cs" />
+        <Compile Update="Forms\ScanDialog.cs" />
+        <Compile Update="Forms\MainForm.cs" />
+        <Compile Update="Forms\UpdateForm.cs" />
         <Compile Update="Properties\Resources.Designer.cs">
             <DesignTime>True</DesignTime>
             <AutoGen>True</AutoGen>
