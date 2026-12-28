@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 
@@ -77,7 +78,11 @@ internal static class HttpClientManager
                 HttpContentCache.TryGetValue(url, out string content))
                 return (content, false);
             _ = response.EnsureSuccessStatusCode();
-            content = await response.Content.ReadAsStringAsync();
+            // The client timeout only covers the response headers while the content is streamed,
+            // so the body read gets a timeout of its own. A server that stops sending in the
+            // middle of the body would otherwise leave the caller waiting forever.
+            using CancellationTokenSource bodyTimeout = new(HttpClient.Timeout);
+            content = await response.Content.ReadAsStringAsync(bodyTimeout.Token);
             HttpContentCache[url] = content;
             return (content, false);
         }
