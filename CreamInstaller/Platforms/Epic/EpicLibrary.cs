@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using CreamInstaller.Platforms.Epic.Heroic;
@@ -14,20 +15,59 @@ internal static class EpicLibrary
 {
     private static string epicManifestsPath;
 
+    /// <summary>
+    /// The folder the old Epic Games Launcher keeps the manifest of every installed game in.
+    /// </summary>
     internal static string EpicManifestsPath
     {
         get
         {
-            epicManifestsPath ??=
-                Registry.GetValue(@"HKEY_CURRENT_USER\Software\Epic Games\EOS", "ModSdkMetadataDir", null) as string;
-            epicManifestsPath ??=
-                Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher", "AppDataPath",
-                    null) as string;
-            if (epicManifestsPath is not null && epicManifestsPath.EndsWith(@"\Data", StringComparison.Ordinal))
-                epicManifestsPath += @"\Manifests";
+            epicManifestsPath ??= FindManifestsDirectory();
             return epicManifestsPath.ResolvePath();
         }
     }
+
+    /// <summary>
+    /// The folder the old launcher keeps its manifests in. The old launcher published it in the registry,
+    /// but a machine that moved to the new launcher keeps a stale value pointing to a folder that is gone,
+    /// so every known location is tried and the first one that exists is used.
+    /// </summary>
+    private static string FindManifestsDirectory()
+    {
+        List<string> candidates = [];
+        string modSdkMetadataDir = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Epic Games\EOS",
+            "ModSdkMetadataDir", null) as string;
+        if (!string.IsNullOrWhiteSpace(modSdkMetadataDir))
+            candidates.Add(modSdkMetadataDir);
+        foreach (string key in new[]
+        {
+            @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher",
+            @"HKEY_LOCAL_MACHINE\SOFTWARE\Epic Games\EpicGamesLauncher",
+            @"HKEY_CURRENT_USER\Software\Epic Games\EpicGamesLauncher"
+        })
+        {
+            string appDataPath = Registry.GetValue(key, "AppDataPath", null) as string;
+            if (!string.IsNullOrWhiteSpace(appDataPath))
+                candidates.Add(appDataPath);
+        }
+        candidates.Add(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher",
+            "Data"));
+
+        foreach (string candidate in candidates)
+        {
+            string directory = NormalizeManifestsPath(candidate);
+            // The new launcher publishes a data folder of its own under the same value name, and that
+            // folder holds no manifests, so only a folder of the old launcher's shape is taken.
+            if (directory.EndsWith(@"\Manifests", StringComparison.Ordinal) && directory.DirectoryExists())
+                return directory;
+        }
+        // Nothing exists, so the first known location is kept for the log to say where it was looked for.
+        return NormalizeManifestsPath(candidates[0]);
+    }
+
+    private static string NormalizeManifestsPath(string path)
+        => path.EndsWith(@"\Data", StringComparison.Ordinal) ? path + @"\Manifests" : path;
 
     internal static readonly List<Manifest> TestManifests = [];
 
@@ -71,6 +111,14 @@ internal static class EpicLibrary
 
             if (Program.Canceled)
                 return games;
+            ProgramData.Log.Info($"[Epic] New launcher data directory: {EpicNewLauncher.DataDirectory}",
+                LogDestination.Scan);
+            int beforeNewLauncher = games.Count;
+            EpicNewLauncher.GetGames(games);
+            int newLauncherCount = games.Count - beforeNewLauncher;
+            if (newLauncherCount > 0)
+                ProgramData.Log.Info($"[Epic] Found {newLauncherCount} game(s) from the new Epic Games Launcher",
+                    LogDestination.Scan);
             int beforeHeroic = games.Count;
             await HeroicLibrary.GetGames(games);
             int heroicCount = games.Count - beforeHeroic;
