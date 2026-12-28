@@ -54,11 +54,11 @@ namespace CreamInstaller.Forms
             // 
             acceptButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             acceptButton.Enabled = false;
-            acceptButton.Location = new System.Drawing.Point(697, 526);
+            acceptButton.Location = new System.Drawing.Point(592, 526);
             acceptButton.Name = "acceptButton";
-            acceptButton.Size = new System.Drawing.Size(75, 23);
+            acceptButton.Size = new System.Drawing.Size(180, 23);
             acceptButton.TabIndex = 4;
-            acceptButton.Text = "OK";
+            acceptButton.Text = "Close CreamInstaller";
             acceptButton.UseVisualStyleBackColor = true;
             acceptButton.Click += OnAccept;
             // 
@@ -66,7 +66,7 @@ namespace CreamInstaller.Forms
             // 
             retryButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             retryButton.Enabled = false;
-            retryButton.Location = new System.Drawing.Point(616, 526);
+            retryButton.Location = new System.Drawing.Point(511, 526);
             retryButton.Name = "retryButton";
             retryButton.Size = new System.Drawing.Size(75, 23);
             retryButton.TabIndex = 3;
@@ -101,11 +101,11 @@ namespace CreamInstaller.Forms
             // reselectButton
             // 
             reselectButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            reselectButton.Location = new System.Drawing.Point(410, 526);
+            reselectButton.Location = new System.Drawing.Point(225, 526);
             reselectButton.Name = "reselectButton";
-            reselectButton.Size = new System.Drawing.Size(200, 23);
+            reselectButton.Size = new System.Drawing.Size(280, 23);
             reselectButton.TabIndex = 2;
-            reselectButton.Text = "Reselect Programs / Games";
+            reselectButton.Text = "Select Other Programs / Games";
             reselectButton.UseVisualStyleBackColor = true;
             reselectButton.Click += OnReselect;
             // 

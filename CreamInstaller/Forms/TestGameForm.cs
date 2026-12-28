@@ -289,7 +289,7 @@ internal sealed partial class TestGameForm : CustomForm
             CreatedDirectories.Add(gameDir);
             SteamLibrary.TestGames.Add((appId, gameName, "public", 1, gameDir));
             ProgramData.Log.Info($"[TestGame] Steam: {gameName} ({appId}) at {gameDir}", LogDestination.Scan);
-            SetStatus($"✓ Steam test game '{gameName}' ({appId}) generated. Press Rescan.");
+            SetStatus($"✓ Steam test game '{gameName}' ({appId}) generated. Press Select Games.");
         }
         catch (Exception ex)
         {
@@ -344,7 +344,7 @@ internal sealed partial class TestGameForm : CustomForm
             });
 
             ProgramData.Log.Info($"[TestGame] Epic: {gameName} ({catalogNamespace}) at {gameDir}", LogDestination.Scan);
-            SetStatus($"✓ Epic test game '{gameName}' generated. Press Rescan.");
+            SetStatus($"✓ Epic test game '{gameName}' generated. Press Select Games.");
         }
         catch (Exception ex)
         {
@@ -394,7 +394,7 @@ internal sealed partial class TestGameForm : CustomForm
             CreatedDirectories.Add(gameDir);
             UbisoftLibrary.TestGames.Add((gameId, gameName, gameDir));
             ProgramData.Log.Info($"[TestGame] Ubisoft: {gameName} ({gameId}) at {gameDir}", LogDestination.Scan);
-            SetStatus($"✓ Ubisoft test game '{gameName}' ({gameId}) generated. Press Rescan.");
+            SetStatus($"✓ Ubisoft test game '{gameName}' ({gameId}) generated. Press Select Games.");
         }
         catch (Exception ex)
         {
@@ -432,7 +432,7 @@ internal sealed partial class TestGameForm : CustomForm
         ubisoftSearchResults.Clear();
         ubisoftResultsListBox.Items.Clear();
         ubisoftResultsListBox.Visible = false;
-        SetStatus("All test games cleared. Press Rescan in the main window.");
+        SetStatus("All test games cleared. Press Select Games in the main window.");
     }
 
     private void OnClose(object sender, EventArgs e) => Close();

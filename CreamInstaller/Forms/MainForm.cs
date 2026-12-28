@@ -117,7 +117,7 @@ internal sealed partial class MainForm : CustomForm
         newGamesTreeView = CreateGamesTreeView();
         installedGamesTreeView = CreateGamesTreeView();
         newGamesPanel = CreateGamesPanel("New Games", newGamesTreeView, out newGamesHeader);
-        installedGamesPanel = CreateGamesPanel("Installed Games", installedGamesTreeView, out installedGamesHeader);
+        installedGamesPanel = CreateGamesPanel("Unlocked Games", installedGamesTreeView, out installedGamesHeader);
 
         stackedGamesLayout = new SplitContainer
         {
@@ -145,7 +145,7 @@ internal sealed partial class MainForm : CustomForm
             Margin = Padding.Empty
         };
         newGamesTabHeader = new TabHeader { Text = "New Games" };
-        installedGamesTabHeader = new TabHeader { Text = "Installed Games" };
+        installedGamesTabHeader = new TabHeader { Text = "Unlocked Games" };
         newGamesTabHeader.Click += (_, _) => SelectGamesTab(0);
         installedGamesTabHeader.Click += (_, _) => SelectGamesTab(1);
         tabsStrip.Controls.Add(newGamesTabHeader);
@@ -227,7 +227,7 @@ internal sealed partial class MainForm : CustomForm
         int newCount = Selection.All.Keys.Count(s => s.InstalledUnlocker == InstalledUnlocker.None);
         int installedCount = Selection.All.Count - newCount;
         string newText = $"New Games ({newCount})";
-        string installedText = $"Installed Games ({installedCount})";
+        string installedText = $"Unlocked Games ({installedCount})";
         newGamesHeader.Text = newText;
         installedGamesHeader.Text = installedText;
         newGamesTabHeader.Text = newText;
@@ -977,7 +977,7 @@ internal sealed partial class MainForm : CustomForm
                     out List<(Platform platform, string id, string name)> choices);
                 scan = selectResult == DialogResult.OK && choices is not null && choices.Count > 0;
 
-                const string retry = "\n\nPress the \"Rescan\" button to re-choose.";
+                const string retry = "\n\nPress the \"Select Games\" button to re-choose.";
                 if (scan)
                 {
                     programsToScan = choices;

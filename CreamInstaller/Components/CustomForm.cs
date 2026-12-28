@@ -77,7 +77,7 @@ internal class CustomForm : Form
             + "    5. Choose whether or not to install with Koaloader, and if so then also pick the proxy DLL to use.\n"
             + "            If the default \'version.dll\' doesn't work, then see [here](https://cs.rin.ru/forum/viewtopic.php?p=2552172#p2552172) to find one that does.\n"
             + "    6. Click the \"Generate and Install\" button.\n"
-            + "    7. Click the \"OK\" button to close the program.\n"
+            + "    7. Click the \"Close CreamInstaller\" button to close the program.\n"
             + "    8. If any of the DLC unlockers cause problems with any of the games you installed them on, simply go back\n"
             + "        to step 5 and select what games you wish you revert changes to, and instead click the \"Uninstall\" button this time.\n\n"
             + "NOTE: This program does not automatically download nor install actual DLC files for you; as the title of the program states, this program\n"

@@ -204,6 +204,10 @@ namespace CreamInstaller.Forms
             progressTable.Controls.Add(progressLabelGames, 0, 1);
             progressTable.Controls.Add(progressLabelDLCs, 1, 1);
             progressTable.Controls.Add(progressBar, 0, 2);
+            // The status line and the progress bar span both columns, so they use the full width.
+            // Only the game and DLC counters are split into halves.
+            progressTable.SetColumnSpan(progressLabel, 2);
+            progressTable.SetColumnSpan(progressBar, 2);
             progressTable.Dock = DockStyle.Fill;
             progressTable.Location = new System.Drawing.Point(12, 295);
             progressTable.Margin = new Padding(0, 7, 0, 7);
@@ -305,10 +309,10 @@ namespace CreamInstaller.Forms
             scanButton.Padding = new Padding(3, 0, 3, 0);
             scanButton.Size = new System.Drawing.Size(85, 25);
             scanButton.TabIndex = 10004;
-            scanButton.Text = "Rescan";
+            scanButton.Text = "Select Games";
             scanButton.UseVisualStyleBackColor = true;
             scanButton.Click += OnScan;
-            mainToolTip.SetToolTip(scanButton, "Re-scan for installed games and refresh the DLC list from cache.");
+            mainToolTip.SetToolTip(scanButton, "Choose which programs and games to work with, then refresh the DLC list from cache.");
             // 
             // installButton
             // 
