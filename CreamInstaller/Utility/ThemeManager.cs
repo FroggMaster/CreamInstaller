@@ -68,6 +68,11 @@ internal static class ThemeManager
     private static readonly Color UplayBadgeBackHighlight = ColorTranslator.FromHtml("#42A5F5");
     private static readonly Color UplayBadgeBorder = ColorTranslator.FromHtml("#90CAF9");
 
+    // "Already unlocked" badge in the game selection window: muted green
+    private static readonly Color AlreadyUnlockedBadgeBack = ColorTranslator.FromHtml("#3F6B4F");
+    private static readonly Color AlreadyUnlockedBadgeBackHighlight = ColorTranslator.FromHtml("#34593F");
+    private static readonly Color AlreadyUnlockedBadgeBorder = ColorTranslator.FromHtml("#5E9670");
+
     // ----------------------------
     // Light mode colors (system defaults)
     // ----------------------------
@@ -138,6 +143,14 @@ internal static class ThemeManager
     internal static Color UplayBadgeBackgroundColor => UplayBadgeBack;
     internal static Color UplayBadgeBackgroundHighlightColor => UplayBadgeBackHighlight;
     internal static Color UplayBadgeBorderColor => UplayBadgeBorder;
+
+    // "Already unlocked" badge in the game selection window
+    internal static Color AlreadyUnlockedBadgeBackgroundColor => AlreadyUnlockedBadgeBack;
+    internal static Color AlreadyUnlockedBadgeBackgroundHighlightColor => AlreadyUnlockedBadgeBackHighlight;
+    internal static Color AlreadyUnlockedBadgeBorderColor => AlreadyUnlockedBadgeBorder;
+
+    // The color a dimmed tree node's text is drawn in, used for games that are already unlocked.
+    internal static Color CustomTreeViewDimmedTextColor => IsDark ? DarkForeDim : SystemColors.GrayText;
 
     // -----------------------------------------------------------------
     // Public / Internal API

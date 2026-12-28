@@ -77,6 +77,12 @@ internal sealed class CustomTreeView : TreeView
         lastSelectionBackColor = Color.Empty;
     }
 
+    /// <summary>
+    /// The color a node's text is drawn in. A color set on the node itself wins over the
+    /// tree's own color, the same way the standard tree view behaves.
+    /// </summary>
+    private Color NodeTextColor(TreeNode node) => node.ForeColor.IsEmpty ? ForeColor : node.ForeColor;
+
     private void DrawTreeNode(object sender, DrawTreeNodeEventArgs e)
     {
         TreeNode node = e.Node;
@@ -112,6 +118,14 @@ internal sealed class CustomTreeView : TreeView
 
         Form form = FindForm();
 
+        string id = node.Name;
+        Platform platform = (node.Tag as Platform?).GetValueOrDefault(Platform.None);
+        DLCType dlcType = (node.Tag as DLCType?).GetValueOrDefault(DLCType.None);
+        // Games that already have a DLC unlocker are marked in the selection window, so it is
+        // obvious which ones do not have to be scanned again.
+        bool alreadyUnlocked = form is ScanDialog && dlcType is DLCType.None
+            && Selection.FromId(platform, id) is { InstalledUnlocker: not InstalledUnlocker.None };
+
         if (dark && CheckBoxes)
         {
             // In dark mode we take full ownership of the row so the system never
@@ -124,7 +138,7 @@ internal sealed class CustomTreeView : TreeView
 
             // Node text
             Font nodeFont = node.NodeFont ?? Font;
-            Color textColor = Enabled ? ForeColor : SystemColors.GrayText;
+            Color textColor = Enabled ? NodeTextColor(node) : SystemColors.GrayText;
             TextRenderer.DrawText(graphics, node.Text, nodeFont,
                 new Point(node.Bounds.Left, node.Bounds.Top + 1), textColor, TextFormatFlags.Default);
 
@@ -176,7 +190,7 @@ internal sealed class CustomTreeView : TreeView
                 graphics.FillRectangle(selectionBrush, rowRect);
 
                 Font nodeFont = node.NodeFont ?? Font;
-                Color textColor = Enabled ? ForeColor : SystemColors.GrayText;
+                Color textColor = Enabled ? NodeTextColor(node) : SystemColors.GrayText;
                 TextRenderer.DrawText(graphics, node.Text, nodeFont,
                     new Point(node.Bounds.Left, node.Bounds.Top + 1), textColor, TextFormatFlags.Default);
 
@@ -202,9 +216,6 @@ internal sealed class CustomTreeView : TreeView
         if (form is not MainForm and not ScanDialog)
             return;
 
-        string id = node.Name;
-        Platform platform = (node.Tag as Platform?).GetValueOrDefault(Platform.None);
-        DLCType dlcType = (node.Tag as DLCType?).GetValueOrDefault(DLCType.None);
         if (string.IsNullOrWhiteSpace(id) || platform is Platform.None && dlcType is DLCType.None)
             return;
 
@@ -253,6 +264,27 @@ internal sealed class CustomTreeView : TreeView
             graphics.FillRectangle(brush, bounds);
             point = new(bounds.Location.X - 1, bounds.Location.Y + 1);
             TextRenderer.DrawText(graphics, text, font, point, color, TextFormatFlags.Default);
+        }
+
+        // Mark games that already have an unlocker, so the selection window shows which
+        // ones are already taken care of.
+        if (alreadyUnlocked)
+        {
+            const string badgeText = "Already Unlocked";
+            size = TextRenderer.MeasureText(graphics, badgeText, font, Size.Empty, TextFormatFlags.NoPadding);
+            const int badgePadding = 3;
+            Rectangle badgeBounds = new(bounds.X + bounds.Width + 2, bounds.Y + 1,
+                size.Width + badgePadding * 2, bounds.Height - 2);
+            selectionBounds = new(selectionBounds.Location, selectionBounds.Size + new Size(badgeBounds.Width + 2, 0));
+            using (SolidBrush badgeBrush = new(highlighted
+                       ? ThemeManager.AlreadyUnlockedBadgeBackgroundHighlightColor
+                       : ThemeManager.AlreadyUnlockedBadgeBackgroundColor))
+                graphics.FillRectangle(badgeBrush, badgeBounds);
+            using (Pen badgePen = new(ThemeManager.AlreadyUnlockedBadgeBorderColor))
+                graphics.DrawRectangle(badgePen, badgeBounds);
+            TextRenderer.DrawText(graphics, badgeText, font,
+                new Point(badgeBounds.X + badgePadding, badgeBounds.Y + 1), Color.White, TextFormatFlags.NoPadding);
+            bounds = bounds with { X = badgeBounds.X, Width = badgeBounds.Width + 2 };
         }
 
         // Draw "NEW" tag after the AppID for newly discovered DLCs

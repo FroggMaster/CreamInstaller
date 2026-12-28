@@ -73,6 +73,12 @@ internal sealed partial class ScanDialog : CustomForm
 
     private void OnFilterTextChanged(object sender, EventArgs e) => ApplyFilter();
 
+    /// <summary>
+    /// Whether the game already has a DLC unlocker installed, so it does not have to be scanned again.
+    /// </summary>
+    private static bool IsAlreadyUnlocked(Platform platform, string id)
+        => Selection.FromId(platform, id) is { InstalledUnlocker: not InstalledUnlocker.None };
+
     private void ApplyFilter()
     {
         string filter = filterTextBox.Text.Trim();
@@ -89,6 +95,11 @@ internal sealed partial class ScanDialog : CustomForm
                 ? selected.Any(s => s.platform == platform && s.id == id)
                 : alreadySelected;
             TreeNode node = new() { Tag = platform, Name = id, Text = name, Checked = checkedState };
+            // Games that are already unlocked are dimmed, so it is obvious which ones are
+            // already taken care of. The node text itself is left alone, because it is the
+            // game name that is handed back to the caller.
+            if (IsAlreadyUnlocked(platform, id))
+                node.ForeColor = ThemeManager.CustomTreeViewDimmedTextColor;
             _ = selectionTreeView.Nodes.Add(node);
         }
         selectionTreeView.EndUpdate();
