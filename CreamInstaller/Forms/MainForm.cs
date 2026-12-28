@@ -432,6 +432,14 @@ internal sealed partial class MainForm : CustomForm
             totalGamesDetected += steamCount;
             int steamToProcess = 0, steamBlocked = 0, steamNotSelected = 0;
             steamGamesToCheck = steamGames.Count;
+            // Every game counts down exactly once and the last one to do so opens the gate that
+            // lets the DLC queries start. The countdown is shared by the skipped games and the
+            // queried ones, because the query tasks run while the loop below is still going.
+            void SignalGameQueryDone()
+            {
+                if (Interlocked.Decrement(ref steamGamesToCheck) == 0)
+                    gameQueriesDone.TrySetResult();
+            }
             foreach ((string appId, string name, string branch, int buildId, string gameDirectory) in steamGames)
             {
                 if (Program.Canceled)
@@ -443,13 +451,13 @@ internal sealed partial class MainForm : CustomForm
                     {
                         steamBlocked++;
                         ProgramData.Log.Info($"[Steam] Skipping blocked game: {name} ({appId}) — {blockReason}", LogDestination.Scan);
-                        _ = Interlocked.Decrement(ref steamGamesToCheck);
+                        SignalGameQueryDone();
                         continue;
                     }
                     if (!programsToScan.Any(c => c.platform is Platform.Steam && c.id == appId))
                     {
                         steamNotSelected++;
-                        _ = Interlocked.Decrement(ref steamGamesToCheck);
+                        SignalGameQueryDone();
                         continue;
                     }
                 }
@@ -457,221 +465,240 @@ internal sealed partial class MainForm : CustomForm
                 AddToRemainingGames(name);
                 Task task = Task.Run(async () =>
                 {
-                    if (Program.Canceled)
-                        return;
-                    HashSet<string> dllDirectories =
-                        await gameDirectory.GetDllDirectoriesFromGameDirectory(Platform.Steam);
-                    bool steamApiDllMissing = dllDirectories is null;
-                    if (steamApiDllMissing)
+                    // The game is counted down exactly once, no matter how the task ends. A game
+                    // that fails or is canceled before its query finishes still has to count down,
+                    // or the gate that the DLC queries wait for is never opened.
+                    bool countedDown = false;
+                    try
                     {
-                        dllDirectories = [];
-                        ProgramData.Log.Info($"[Steam] {name} ({appId}): no steam_api.dll or steam_api64.dll found — forced proxying will be used", LogDestination.Scan);
+                        if (Program.Canceled)
+                            return;
+                        HashSet<string> dllDirectories =
+                            await gameDirectory.GetDllDirectoriesFromGameDirectory(Platform.Steam);
+                        bool steamApiDllMissing = dllDirectories is null;
+                        if (steamApiDllMissing)
+                        {
+                            dllDirectories = [];
+                            ProgramData.Log.Info($"[Steam] {name} ({appId}): no steam_api.dll or steam_api64.dll found — forced proxying will be used", LogDestination.Scan);
+                            if (uninstallAll)
+                            {
+                                RemoveFromRemainingGames(name);
+                                return;
+                            }
+                        }
+
                         if (uninstallAll)
                         {
-                            _ = Interlocked.Decrement(ref steamGamesToCheck);
+                            Selection bareSelection = Selection.GetOrCreate(Platform.Steam, appId, name, gameDirectory,
+                                dllDirectories,
+                                await gameDirectory.GetExecutableDirectories(true));
+                            bareSelection.Enabled = true;
                             RemoveFromRemainingGames(name);
                             return;
                         }
-                    }
 
-                    if (uninstallAll)
-                    {
-                        Selection bareSelection = Selection.GetOrCreate(Platform.Steam, appId, name, gameDirectory,
-                            dllDirectories,
-                            await gameDirectory.GetExecutableDirectories(true));
-                        bareSelection.Enabled = true;
-                        RemoveFromRemainingGames(name);
-                        return;
-                    }
-
-                    if (Program.Canceled)
-                        return;
-                    StoreAppData storeAppData = await SteamStore.QueryStoreAPI(appId);
-                    _ = Interlocked.Decrement(ref steamGamesToCheck);
-                    if (Volatile.Read(ref steamGamesToCheck) == 0)
-                        gameQueriesDone.TrySetResult();
-                    CmdAppData cmdAppData = await WithTimeout(SteamCMD.GetAppInfo(appId, branch, buildId), SteamCmdTimeoutMs);
-                    if (storeAppData is null && cmdAppData is null)
-                    {
-                        ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no store data from Steam Store or SteamCMD — unable to determine DLCs", LogDestination.Scan);
-                        RemoveFromRemainingGames(name);
-                        return;
-                    }
-
-                    if (Program.Canceled)
-                        return;
-                    ConcurrentDictionary<SelectionDLC, byte> dlc = new();
-                    List<Task> dlcTasks = [];
-                    HashSet<string> dlcIds = [];
-                    if (storeAppData is not null)
-                        foreach (string dlcId in await SteamStore.ParseDlcAppIds(storeAppData))
-                            _ = dlcIds.Add(dlcId);
-                    if (cmdAppData is not null)
-                        foreach (string dlcId in await SteamCMD.ParseDlcAppIds(cmdAppData))
-                            _ = dlcIds.Add(dlcId);
-                    if (dlcIds.Count > 0)
-                        foreach (string dlcAppId in dlcIds)
+                        if (Program.Canceled)
+                            return;
+                        StoreAppData storeAppData = await SteamStore.QueryStoreAPI(appId);
+                        countedDown = true;
+                        SignalGameQueryDone();
+                        CmdAppData cmdAppData = await WithTimeout(SteamCMD.GetAppInfo(appId, branch, buildId), SteamCmdTimeoutMs);
+                        if (storeAppData is null && cmdAppData is null)
                         {
-                            if (Program.Canceled)
-                                return;
-                            AddToRemainingDLCs(dlcAppId);
-                            Task task = Task.Run(async () =>
+                            ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no store data from Steam Store or SteamCMD — unable to determine DLCs", LogDestination.Scan);
+                            RemoveFromRemainingGames(name);
+                            return;
+                        }
+
+                        if (Program.Canceled)
+                            return;
+                        ConcurrentDictionary<SelectionDLC, byte> dlc = new();
+                        List<Task> dlcTasks = [];
+                        HashSet<string> dlcIds = [];
+                        if (storeAppData is not null)
+                            foreach (string dlcId in await SteamStore.ParseDlcAppIds(storeAppData))
+                                _ = dlcIds.Add(dlcId);
+                        if (cmdAppData is not null)
+                            foreach (string dlcId in await SteamCMD.ParseDlcAppIds(cmdAppData))
+                                _ = dlcIds.Add(dlcId);
+                        if (dlcIds.Count > 0)
+                            foreach (string dlcAppId in dlcIds)
                             {
                                 if (Program.Canceled)
                                     return;
-                                while (!Program.Canceled)
+                                AddToRemainingDLCs(dlcAppId);
+                                Task task = Task.Run(async () =>
                                 {
-                                    Task completed = await Task.WhenAny(gameQueriesDone.Task, Task.Delay(250));
-                                    if (completed == gameQueriesDone.Task)
-                                        break;
-                                }
-                                if (Program.Canceled)
-                                    return;
-                                string fullGameAppId = null;
-                                string dlcName = null;
-                                string dlcIcon = null;
-                                bool onSteamStore = false;
-                                StoreAppData dlcStoreAppData = await SteamStore.QueryStoreAPI(dlcAppId, true, 0, name, appId);
-                                if (dlcStoreAppData is not null)
-                                {
-                                    dlcName = dlcStoreAppData.Name;
-                                    dlcIcon = dlcStoreAppData.HeaderImage;
-                                    onSteamStore = true;
-                                    fullGameAppId = dlcStoreAppData.FullGame?.AppId;
-                                }
-                                else
-                                {
-                                    CmdAppData dlcCmdAppData = await SteamCMD.GetAppInfo(dlcAppId);
-                                    if (dlcCmdAppData is not null)
+                                    if (Program.Canceled)
+                                        return;
+                                    // The DLC queries wait until every game's own query is done, so the
+                                    // store is not asked for more at once than it can answer. The wait is
+                                    // bounded, so a game that never finishes cannot stall the whole scan.
+                                    DateTime gateDeadline = DateTime.UtcNow.AddMinutes(5);
+                                    while (!Program.Canceled)
                                     {
-                                        dlcName = dlcCmdAppData.Common?.Name;
-                                        string dlcIconStaticId = dlcCmdAppData.Common?.Icon;
-                                        dlcIconStaticId ??= dlcCmdAppData.Common?.LogoSmall;
-                                        dlcIconStaticId ??= dlcCmdAppData.Common?.Logo;
-                                        if (dlcIconStaticId is not null)
-                                            dlcIcon = IconGrabber.SteamAppImagesPath +
-                                                      @$"\{dlcAppId}\{dlcIconStaticId}.jpg";
-                                        fullGameAppId = dlcCmdAppData.Common?.Parent;
+                                        Task completed = await Task.WhenAny(gameQueriesDone.Task, Task.Delay(250));
+                                        if (completed == gameQueriesDone.Task)
+                                            break;
+                                        if (DateTime.UtcNow > gateDeadline)
+                                        {
+                                            ProgramData.Log.Warn($"[Steam] Timed out waiting for the other games to be queried | Game: {name} ({appId}) | DLC: {dlcAppId}");
+                                            break;
+                                        }
                                     }
-                                }
-
-                                if (fullGameAppId != null && fullGameAppId != appId)
-                                {
-                                    string fullGameName = null;
-                                    string fullGameIcon = null;
-                                    bool fullGameOnSteamStore = false;
-                                    StoreAppData fullGameStoreAppData =
-                                        await SteamStore.QueryStoreAPI(fullGameAppId, true, 0, null, null);
-                                    if (fullGameStoreAppData is not null)
+                                    if (Program.Canceled)
+                                        return;
+                                    string fullGameAppId = null;
+                                    string dlcName = null;
+                                    string dlcIcon = null;
+                                    bool onSteamStore = false;
+                                    StoreAppData dlcStoreAppData = await SteamStore.QueryStoreAPI(dlcAppId, true, 0, name, appId);
+                                    if (dlcStoreAppData is not null)
                                     {
-                                        fullGameName = fullGameStoreAppData.Name;
-                                        fullGameIcon = fullGameStoreAppData.HeaderImage;
-                                        fullGameOnSteamStore = true;
+                                        dlcName = dlcStoreAppData.Name;
+                                        dlcIcon = dlcStoreAppData.HeaderImage;
+                                        onSteamStore = true;
+                                        fullGameAppId = dlcStoreAppData.FullGame?.AppId;
                                     }
                                     else
                                     {
-                                        CmdAppData fullGameAppInfo = await SteamCMD.GetAppInfo(fullGameAppId);
-                                        if (fullGameAppInfo is not null)
+                                        CmdAppData dlcCmdAppData = await SteamCMD.GetAppInfo(dlcAppId);
+                                        if (dlcCmdAppData is not null)
                                         {
-                                            fullGameName = fullGameAppInfo.Common?.Name;
-                                            string fullGameIconStaticId = fullGameAppInfo.Common?.Icon;
-                                            fullGameIconStaticId ??= fullGameAppInfo.Common?.LogoSmall;
-                                            fullGameIconStaticId ??= fullGameAppInfo.Common?.Logo;
-                                            if (fullGameIconStaticId is not null)
+                                            dlcName = dlcCmdAppData.Common?.Name;
+                                            string dlcIconStaticId = dlcCmdAppData.Common?.Icon;
+                                            dlcIconStaticId ??= dlcCmdAppData.Common?.LogoSmall;
+                                            dlcIconStaticId ??= dlcCmdAppData.Common?.Logo;
+                                            if (dlcIconStaticId is not null)
                                                 dlcIcon = IconGrabber.SteamAppImagesPath +
-                                                          @$"\{fullGameAppId}\{fullGameIconStaticId}.jpg";
+                                                          @$"\{dlcAppId}\{dlcIconStaticId}.jpg";
+                                            fullGameAppId = dlcCmdAppData.Common?.Parent;
+                                        }
+                                    }
+
+                                    if (fullGameAppId != null && fullGameAppId != appId)
+                                    {
+                                        string fullGameName = null;
+                                        string fullGameIcon = null;
+                                        bool fullGameOnSteamStore = false;
+                                        StoreAppData fullGameStoreAppData =
+                                            await SteamStore.QueryStoreAPI(fullGameAppId, true, 0, null, null);
+                                        if (fullGameStoreAppData is not null)
+                                        {
+                                            fullGameName = fullGameStoreAppData.Name;
+                                            fullGameIcon = fullGameStoreAppData.HeaderImage;
+                                            fullGameOnSteamStore = true;
+                                        }
+                                        else
+                                        {
+                                            CmdAppData fullGameAppInfo = await SteamCMD.GetAppInfo(fullGameAppId);
+                                            if (fullGameAppInfo is not null)
+                                            {
+                                                fullGameName = fullGameAppInfo.Common?.Name;
+                                                string fullGameIconStaticId = fullGameAppInfo.Common?.Icon;
+                                                fullGameIconStaticId ??= fullGameAppInfo.Common?.LogoSmall;
+                                                fullGameIconStaticId ??= fullGameAppInfo.Common?.Logo;
+                                                if (fullGameIconStaticId is not null)
+                                                    dlcIcon = IconGrabber.SteamAppImagesPath +
+                                                              @$"\{fullGameAppId}\{fullGameIconStaticId}.jpg";
+                                            }
+                                        }
+
+                                        if (Program.Canceled)
+                                            return;
+                                        if (!string.IsNullOrWhiteSpace(fullGameName) && fullGameAppId != dlcAppId && !Selection.FromId(Platform.Steam, appId)?.DLCById.ContainsKey(fullGameAppId) == true)
+                                        {
+                                            SelectionDLC fullGameDlc = SelectionDLC.GetOrCreate(
+                                                fullGameOnSteamStore ? DLCType.Steam : DLCType.SteamHidden, appId,
+                                                fullGameAppId, fullGameName);
+                                            fullGameDlc.Icon = fullGameIcon;
+                                            _ = dlc.TryAdd(fullGameDlc, default);
                                         }
                                     }
 
                                     if (Program.Canceled)
                                         return;
-                                    if (!string.IsNullOrWhiteSpace(fullGameName) && fullGameAppId != dlcAppId && !Selection.FromId(Platform.Steam, appId)?.DLCById.ContainsKey(fullGameAppId) == true)
-                                    {
-                                        SelectionDLC fullGameDlc = SelectionDLC.GetOrCreate(
-                                            fullGameOnSteamStore ? DLCType.Steam : DLCType.SteamHidden, appId,
-                                            fullGameAppId, fullGameName);
-                                        fullGameDlc.Icon = fullGameIcon;
-                                        _ = dlc.TryAdd(fullGameDlc, default);
-                                    }
-                                }
-
-                                if (Program.Canceled)
-                                    return;
-                                if (string.IsNullOrWhiteSpace(dlcName))
-                                    dlcName = "Unknown";
-                                SelectionDLC _dlc = SelectionDLC.GetOrCreate(
-                                    onSteamStore ? DLCType.Steam : DLCType.SteamHidden, appId, dlcAppId, dlcName);
-                                _dlc.Icon = dlcIcon;
-                                _ = dlc.TryAdd(_dlc, default);
-                                RemoveFromRemainingDLCs(dlcAppId);
-                            });
-                            dlcTasks.Add(task);
-                        }
-                    else
-                    {
-                        ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no DLC entries found in store data", LogDestination.Scan);
-                        RemoveFromRemainingGames(name);
-                        return;
-                    }
-
-                    if (Program.Canceled)
-                        return;
-                    foreach (Task task in dlcTasks)
-                    {
-                        if (Program.Canceled)
-                            return;
-                        await task;
-                    }
-
-                    gameQueriesDone.TrySetResult();
-                    if (dlc.IsEmpty)
-                    {
-                        ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no DLCs remained after processing", LogDestination.Scan);
-                        RemoveFromRemainingGames(name);
-                        return;
-                    }
-
-                    Selection selection = Selection.GetOrCreate(Platform.Steam, appId, storeAppData?.Name ?? name,
-                        gameDirectory, dllDirectories,
-                        await gameDirectory.GetExecutableDirectories(true));
-                    selection.SteamApiDllMissing = steamApiDllMissing;
-                    if (steamApiDllMissing)
-                    {
-                        selection.UseProxy = true;
-                        bool has64 = selection.ExecutableDirectories.Any(d => d.binaryType == BinaryType.BIT64);
-                        bool has32 = selection.ExecutableDirectories.Any(d => d.binaryType == BinaryType.BIT32);
-                        string dllName = (has64, has32) switch
+                                    if (string.IsNullOrWhiteSpace(dlcName))
+                                        dlcName = "Unknown";
+                                    SelectionDLC _dlc = SelectionDLC.GetOrCreate(
+                                        onSteamStore ? DLCType.Steam : DLCType.SteamHidden, appId, dlcAppId, dlcName);
+                                    _dlc.Icon = dlcIcon;
+                                    _ = dlc.TryAdd(_dlc, default);
+                                    RemoveFromRemainingDLCs(dlcAppId);
+                                });
+                                dlcTasks.Add(task);
+                            }
+                        else
                         {
-                            (true, true) => "steam_api.dll / steam_api64.dll",
-                            (true, false) => "steam_api64.dll",
-                            _ => "steam_api.dll"
-                        };
-                        selection.TreeNode.ToolTipText = dllName + " was not detected in the game directory. Only proxy installation is available.";
-                    }
-                    selection.Product = "https://store.steampowered.com/app/" + appId;
-                    selection.Icon = IconGrabber.SteamAppImagesPath + @$"\{appId}\{cmdAppData?.Common?.Icon}.jpg";
-                    selection.SubIcon = storeAppData?.HeaderImage ?? IconGrabber.SteamAppImagesPath
-                        + @$"\{appId}\{cmdAppData?.Common?.ClientIcon}.ico";
-                    selection.Publisher = storeAppData?.Publishers?.FirstOrDefault() ?? cmdAppData?.Extended?.Publisher;
-                    selection.Website = storeAppData?.Website;
-                    if (Program.Canceled)
-                        return;
-                    Invoke(delegate
-                    {
+                            ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no DLC entries found in store data", LogDestination.Scan);
+                            RemoveFromRemainingGames(name);
+                            return;
+                        }
+
                         if (Program.Canceled)
                             return;
-                        if (selection.TreeNode.TreeView is null)
-                            AddSelectionNode(selection);
-                        foreach ((SelectionDLC dlc, _) in dlc)
+                        foreach (Task task in dlcTasks)
                         {
                             if (Program.Canceled)
                                 return;
-                            dlc.Selection = selection;
+                            await task;
                         }
-                    });
-                    if (Program.Canceled)
-                        return;
-                    RemoveFromRemainingGames(name);
+
+                        gameQueriesDone.TrySetResult();
+                        if (dlc.IsEmpty)
+                        {
+                            ProgramData.Log.Info($"[Steam] Skipping {name} ({appId}): no DLCs remained after processing", LogDestination.Scan);
+                            RemoveFromRemainingGames(name);
+                            return;
+                        }
+
+                        Selection selection = Selection.GetOrCreate(Platform.Steam, appId, storeAppData?.Name ?? name,
+                            gameDirectory, dllDirectories,
+                            await gameDirectory.GetExecutableDirectories(true));
+                        selection.SteamApiDllMissing = steamApiDllMissing;
+                        if (steamApiDllMissing)
+                        {
+                            selection.UseProxy = true;
+                            bool has64 = selection.ExecutableDirectories.Any(d => d.binaryType == BinaryType.BIT64);
+                            bool has32 = selection.ExecutableDirectories.Any(d => d.binaryType == BinaryType.BIT32);
+                            string dllName = (has64, has32) switch
+                            {
+                                (true, true) => "steam_api.dll / steam_api64.dll",
+                                (true, false) => "steam_api64.dll",
+                                _ => "steam_api.dll"
+                            };
+                            selection.TreeNode.ToolTipText = dllName + " was not detected in the game directory. Only proxy installation is available.";
+                        }
+                        selection.Product = "https://store.steampowered.com/app/" + appId;
+                        selection.Icon = IconGrabber.SteamAppImagesPath + @$"\{appId}\{cmdAppData?.Common?.Icon}.jpg";
+                        selection.SubIcon = storeAppData?.HeaderImage ?? IconGrabber.SteamAppImagesPath
+                            + @$"\{appId}\{cmdAppData?.Common?.ClientIcon}.ico";
+                        selection.Publisher = storeAppData?.Publishers?.FirstOrDefault() ?? cmdAppData?.Extended?.Publisher;
+                        selection.Website = storeAppData?.Website;
+                        if (Program.Canceled)
+                            return;
+                        Invoke(delegate
+                        {
+                            if (Program.Canceled)
+                                return;
+                            if (selection.TreeNode.TreeView is null)
+                                AddSelectionNode(selection);
+                            foreach ((SelectionDLC dlc, _) in dlc)
+                            {
+                                if (Program.Canceled)
+                                    return;
+                                dlc.Selection = selection;
+                            }
+                        });
+                        if (Program.Canceled)
+                            return;
+                        RemoveFromRemainingGames(name);
+                    }
+                    finally
+                    {
+                        if (!countedDown)
+                            SignalGameQueryDone();
+                    }
                 });
                 appTasks.Add(task);
             }
