@@ -19,8 +19,17 @@ namespace CreamInstaller.Forms;
 internal sealed partial class UpdateForm : CustomForm
 {
     private static readonly string PackagePath = ProgramData.DirectoryPath + @"\" + Program.RepositoryPackage;
-    private static readonly string ExecutablePath = ProgramData.DirectoryPath + @"\" + Program.RepositoryExecutable;
     private static readonly string UpdaterPath = ProgramData.DirectoryPath + @"\updater.cmd";
+
+    /// <summary>
+    /// The folder the new build is staged in. The program's own folder cannot be used for it,
+    /// because the executable in there is the one that is running, and Windows does not allow
+    /// a running executable to be deleted or overwritten.
+    /// </summary>
+    private static readonly string StagingPath = ProgramData.DirectoryPath + @"\update";
+
+    /// <summary>The staged executable, which the updater script moves over the running one.</summary>
+    private static readonly string StagedExecutablePath = StagingPath + @"\" + Program.RepositoryExecutable;
 
     private readonly bool dialogMode;
     private CancellationTokenSource cancellation;
@@ -236,9 +245,22 @@ internal sealed partial class UpdateForm : CustomForm
             cancellation = new();
             bool success = true;
             bool prerelease = latestRelease.Prerelease;
-            string downloadPath = prerelease ? ExecutablePath : PackagePath;
+            // The new build is staged in its own folder, so that the executable that is
+            // running is never the one that is written to.
+            StagingPath.DeleteDirectory(crucial: true, form: this);
+            StagingPath.CreateDirectory(crucial: true, form: this);
+            string downloadPath = prerelease ? StagedExecutablePath : PackagePath;
             downloadPath.DeleteFile(true);
             await using FileStream update = downloadPath.CreateFile(true);
+            if (update is null)
+            {
+                // The download target could not be created, so there is nothing to download
+                // into. The reason for it was already reported to the user.
+                ProgramData.Log.Warn("UpdateForm OnUpdate aborted: the download target could not be created");
+                ReturnToProgram();
+                return;
+            }
+
             bool retry = true;
             try
             {
@@ -292,38 +314,36 @@ internal sealed partial class UpdateForm : CustomForm
             if (prerelease)
             {
                 // Pre-release builds are published as a standalone executable that has already
-                // been staged directly at ExecutablePath, so no archive extraction is needed.
+                // been staged, so no archive extraction is needed.
                 if (!canContinue)
-                    ExecutablePath.DeleteFile();
+                    StagedExecutablePath.DeleteFile();
             }
             else
             {
-                ExecutablePath.DeleteFile(canContinue);
+                // The package is extracted into the staging folder, where the updater script
+                // picks the new executable up from. It cannot be extracted into the program's
+                // own folder, because the executable in there may be the one that is running.
                 if (canContinue)
-                    await Task.Run(() => PackagePath.ExtractZip(ProgramData.DirectoryPath, true, this));
+                    await Task.Run(() => PackagePath.ExtractZip(StagingPath, true, this));
                 PackagePath.DeleteFile(canContinue);
             }
             if (canContinue)
             {
+                if (File.Exists(StagedExecutablePath) == false)
+                {
+                    // The new executable is not there, so there is nothing to move into place.
+                    ProgramData.Log.Error("UpdateForm OnUpdate failed",
+                        new FileNotFoundException("The new executable was not staged.", StagedExecutablePath));
+                    ReturnToProgram();
+                    return;
+                }
+
                 string path = Program.CurrentProcessFilePath;
-                string directory = Path.GetDirectoryName(path);
-                string file = Path.GetFileName(path);
-                StringBuilder commands = new();
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"chcp 65001");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $":LOOP");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"TASKKILL /F /T /PID {Program.CurrentProcessId}");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"TASKLIST | FIND \" {Program.CurrentProcessId} \"");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"IF NOT ERRORLEVEL 1 (");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"   TIMEOUT /T 1");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"   GOTO LOOP");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $")");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"MOVE /Y \"{ExecutablePath}\" \"{path}\"");
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"START \"\" /D \"{directory}\" \"{file}\"");
-#if DEBUG
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"PAUSE");
-#endif
-                _ = commands.AppendLine(CultureInfo.InvariantCulture, $"EXIT");
-                UpdaterPath.WriteFile(commands.ToString(), true, this, Encoding.Default);
+                if (string.IsNullOrWhiteSpace(path))
+                    throw new InvalidOperationException(
+                        "The path of the running executable could not be determined.");
+                UpdaterPath.WriteFile(BuildUpdaterScript(StagedExecutablePath, path, Program.CurrentProcessId),
+                    true, this, Encoding.Default);
                 Process process = new();
                 ProcessStartInfo startInfo = new()
                 {
@@ -359,6 +379,40 @@ internal sealed partial class UpdateForm : CustomForm
         cancellation?.Cancel();
         cancellation?.Dispose();
         cancellation = null;
+    }
+
+    /// <summary>
+    /// Builds the script that replaces the running executable with the staged one and starts
+    /// the program again. The executable is only moved into place after the process that is
+    /// using it has ended, because Windows does not allow a running executable to be
+    /// overwritten.
+    /// </summary>
+    /// <param name="stagedExecutablePath">The path of the new executable.</param>
+    /// <param name="runningExecutablePath">The path of the executable that is running now.</param>
+    /// <param name="processId">The id of the running process.</param>
+    internal static string BuildUpdaterScript(string stagedExecutablePath, string runningExecutablePath,
+        int processId)
+    {
+        string directory = Path.GetDirectoryName(runningExecutablePath);
+        string file = Path.GetFileName(runningExecutablePath);
+        string stagingDirectory = Path.GetDirectoryName(stagedExecutablePath);
+        StringBuilder commands = new();
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"chcp 65001");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $":LOOP");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"TASKKILL /F /T /PID {processId}");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"TASKLIST | FIND \" {processId} \"");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"IF NOT ERRORLEVEL 1 (");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"   TIMEOUT /T 1");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"   GOTO LOOP");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $")");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"MOVE /Y \"{stagedExecutablePath}\" \"{runningExecutablePath}\"");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"IF EXIST \"{stagingDirectory}\" RMDIR /S /Q \"{stagingDirectory}\"");
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"START \"\" /D \"{directory}\" \"{file}\"");
+#if DEBUG
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"PAUSE");
+#endif
+        _ = commands.AppendLine(CultureInfo.InvariantCulture, $"EXIT");
+        return commands.ToString();
     }
 
     protected override void Dispose(bool disposing)
