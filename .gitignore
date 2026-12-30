@@ -341,3 +341,9 @@ ASALocalRun/
 .sisyphus/
 logs/
 /AGENTS.md
+
+# --- macOS port (CreamInstaller.Mac) ---
+CreamInstaller.Mac/bin/
+CreamInstaller.Mac/obj/
+dist/
+.DS_Store

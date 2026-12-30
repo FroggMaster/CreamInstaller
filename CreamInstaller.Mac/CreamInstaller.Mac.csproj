@@ -1,0 +1,83 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>5.2.0.0</Version>
+    <Company>CreamInstaller</Company>
+    <Product>Automatic DLC Unlocker Installer &amp; Configuration Generator</Product>
+    <AssemblyName>CreamInstaller</AssemblyName>
+    <RootNamespace>CreamInstaller</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <Deterministic>true</Deterministic>
+    <ProduceReferenceAssembly>False</ProduceReferenceAssembly>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="Class1.cs" />
+  </ItemGroup>
+
+  <!-- Embedded unlocker DLL payloads, linked from the Windows project so both builds
+       share one copy. Logical names mirror the Windows build
+       (CreamInstaller.Resources.<folder>.<file>) so Resources.cs works unchanged. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\CreamAPI\steam_api.dll">
+      <LogicalName>CreamInstaller.Resources.CreamAPI.steam_api.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\CreamAPI\steam_api64.dll">
+      <LogicalName>CreamInstaller.Resources.CreamAPI.steam_api64.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\SmokeAPI\steam_api.dll">
+      <LogicalName>CreamInstaller.Resources.SmokeAPI.steam_api.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\SmokeAPI\steam_api64.dll">
+      <LogicalName>CreamInstaller.Resources.SmokeAPI.steam_api64.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\ScreamAPI\EOSSDK-Win32-Shipping.dll">
+      <LogicalName>CreamInstaller.Resources.ScreamAPI.EOSSDK-Win32-Shipping.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\ScreamAPI\EOSSDK-Win64-Shipping.dll">
+      <LogicalName>CreamInstaller.Resources.ScreamAPI.EOSSDK-Win64-Shipping.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\UplayR1\uplay_r1_loader.dll">
+      <LogicalName>CreamInstaller.Resources.UplayR1.uplay_r1_loader.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\UplayR1\uplay_r1_loader64.dll">
+      <LogicalName>CreamInstaller.Resources.UplayR1.uplay_r1_loader64.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\UplayR2\upc_r2_loader.dll">
+      <LogicalName>CreamInstaller.Resources.UplayR2.upc_r2_loader.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\UplayR2\upc_r2_loader64.dll">
+      <LogicalName>CreamInstaller.Resources.UplayR2.upc_r2_loader64.dll</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\CreamInstaller\Resources\Koaloader\*\*.dll" />
+  </ItemGroup>
+  <!-- Native macOS Steamworks proxy (Mach-O equivalent of the winmm.dll proxy).
+       Source: NativeProxy/steam_proxy.c + generated_forwarders.c; rebuild with
+       NativeProxy/build-proxy.sh. Embedded so installs are fully offline. -->
+  <ItemGroup>
+    <EmbeddedResource Include="NativeProxy\libsteam_api_proxy_universal.dylib">
+      <LogicalName>CreamInstaller.Resources.libsteam_api_proxy_universal.dylib</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Gameloop.Vdf" Version="0.6.2" />
+    <PackageReference Include="Gameloop.Vdf.JsonConverter" Version="0.2.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaXamlFile Include="**\*.axaml" />
+  </ItemGroup>
+</Project>
